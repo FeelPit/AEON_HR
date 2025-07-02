@@ -13,69 +13,30 @@ from fastapi.templating import Jinja2Templates
 from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi.responses import JSONResponse
+import json as pyjson
+import hashlib
+import random
 
 router = APIRouter()
 admin_router = APIRouter()
 templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "../templates"))
 
-# Моковые данные теста на двух языках
-mock_test_ru = Test(
-    id=1,
-    title="Тест по программированию",
-    questions=[
-        Question(
-            id=1,
-            text="Какой язык программирования используется для FastAPI?",
-            answers=[
-                Answer(id=1, text="Python"),
-                Answer(id=2, text="JavaScript"),
-                Answer(id=3, text="C++")
-            ]
-        ),
-        Question(
-            id=2,
-            text="Что такое Pydantic?",
-            answers=[
-                Answer(id=1, text="Библиотека для валидации данных"),
-                Answer(id=2, text="IDE"),
-                Answer(id=3, text="ОС")
-            ]
-        )
-    ]
-)
-
-mock_test_en = Test(
-    id=1,
-    title="Programming Test",
-    questions=[
-        Question(
-            id=1,
-            text="Which programming language is used for FastAPI?",
-            answers=[
-                Answer(id=1, text="Python"),
-                Answer(id=2, text="JavaScript"),
-                Answer(id=3, text="C++")
-            ]
-        ),
-        Question(
-            id=2,
-            text="What is Pydantic?",
-            answers=[
-                Answer(id=1, text="A data validation library"),
-                Answer(id=2, text="IDE"),
-                Answer(id=3, text="OS")
-            ]
-        )
-    ]
-)
-
-# In-memory хранилище сессий
+# In-memory хранилище сессий с расширенными данными
 sessions = {}
 
 SESSION_TTL = timedelta(hours=1)
 
 def is_token_expired(session):
     return datetime.now(timezone.utc) > session["created_at"] + SESSION_TTL
+
+def get_session_or_raise(token: str):
+    """Получает сессию по токену или выбрасывает исключение"""
+    session = sessions.get(token)
+    if not session:
+        raise HTTPException(status_code=404, detail="Сессия не найдена")
+    if is_token_expired(session):
+        raise HTTPException(status_code=403, detail="Срок действия токена истёк")
+    return session
 
 AEON_CONTEXT = '''
 Как ChatGPT должен обращаться к вам?
@@ -143,229 +104,391 @@ def check_admin(credentials: HTTPBasicCredentials = Depends(security)):
             headers={"WWW-Authenticate": "Basic"},
         )
 
-@router.get("/test/{test_id}", response_model=Test)
-def get_test(test_id: int, lang: Optional[str] = "ru"):
-    if test_id == 1:
-        if lang == "en":
-            return mock_test_en
-        return mock_test_ru
-    raise HTTPException(status_code=404, detail="Тест не найден")
+def calculate_score(answers, questions_asked):
+    """Вычисляет оценку на основе ответов"""
+    if not answers:
+        return 0
+    
+    # Простая формула оценки на основе качества ответов
+    total_score = 0
+    for answer in answers:
+        # Оценка на основе длины и содержания ответа
+        answer_text = answer.get("answer", "").strip().lower()
+        if len(answer_text) > 100:  # Развернутый ответ
+            total_score += 20
+        elif len(answer_text) > 50:  # Средний ответ
+            total_score += 15
+        elif len(answer_text) > 10:  # Короткий ответ
+            total_score += 10
+        else:  # Очень короткий ответ
+            total_score += 5
+        
+        # Бонус за ключевые слова (простая эвристика)
+        keywords = ["опыт", "проект", "команда", "решение", "анализ", "планирование", "управление"]
+        for keyword in keywords:
+            if keyword in answer_text:
+                total_score += 2
+    
+    # Нормализуем до 100 на основе количества ответов
+    # Используем количество ответов как базу, если questions_asked пустой
+    base_count = len(questions_asked) if questions_asked else len(answers)
+    max_possible = base_count * 22  # 20 + 2 бонуса максимум
+    
+    if max_possible > 0:
+        normalized_score = min(100, int((total_score / max_possible) * 100))
+    else:
+        normalized_score = 0
+    
+    return normalized_score
 
-@router.post("/test/{test_id}/submit", response_model=SubmitAnswersResponse)
-def submit_answers(test_id: int, request: SubmitAnswersRequest):
-    if test_id != mock_test_ru.id:
-        raise HTTPException(status_code=404, detail="Тест не найден")
-    correct = 0
-    for user_answer in request.answers:
-        for q in mock_test_ru.questions:
-            if q.id == user_answer.question_id and user_answer.answer_id == q.answers[0].id:
-                correct += 1
-    score = int(100 * correct / len(mock_test_ru.questions))
-    result_id = 1  # Моковый id результата
-    return SubmitAnswersResponse(result_id=result_id)
-
-@router.get("/result/{result_id}", response_model=GetResultResponse)
-def get_result(result_id: int):
-    # Моковые данные результата
-    if result_id == 1:
-        return GetResultResponse(score=50, details="1 из 2 правильных ответов")
-    raise HTTPException(status_code=404, detail="Результат не найден")
-
-@router.post("/test/{test_id}/autosave", status_code=status.HTTP_204_NO_CONTENT)
-def autosave_answers(test_id: int, request: SubmitAnswersRequest):
-    if test_id != mock_test_ru.id:
-        raise HTTPException(status_code=404, detail="Тест не найден")
-    # Здесь можно сохранять ответы пользователя (например, в БД)
-    # Сейчас просто заглушка
-    return
+def generate_result_id(answers):
+    """Генерирует уникальный ID результата на основе ответов"""
+    answer_text = "".join([str(a.get("answer", "")) for a in answers])
+    return hashlib.md5(answer_text.encode()).hexdigest()[:8]
 
 @router.post("/session")
 def create_session():
     token = str(uuid.uuid4())
     sessions[token] = {
         "answers": [],
+        "questions_asked": [],
         "created_at": datetime.now(timezone.utc),
-        "completed": False
+        "completed": False,
+        "candidate": "",
+        "position": "",
+        "current_question_count": 0
     }
     log_event("create_session", {"token": token})
     return {"token": token}
 
+@router.get("/session/{token}")
+def get_session(token: str):
+    session = get_session_or_raise(token)
+    return session
+
 @router.post("/session/{token}/answer")
 def save_answer(token: str, answer: dict = Body(...)):
-    session = sessions.get(token)
-    if not session:
-        raise HTTPException(status_code=404, detail="Сессия не найдена")
-    if is_token_expired(session):
-        raise HTTPException(status_code=403, detail="Срок действия токена истёк")
+    session = get_session_or_raise(token)
     if session["completed"]:
         raise HTTPException(status_code=403, detail="Тест уже завершён")
+    
     session["answers"].append(answer)
     log_event("save_answer", {"token": token, "answer": answer})
     return {"status": "saved"}
 
-@router.get("/session/{token}")
-def get_session(token: str):
-    session = sessions.get(token)
-    if not session:
-        raise HTTPException(status_code=404, detail="Сессия не найдена")
-    if is_token_expired(session):
-        raise HTTPException(status_code=403, detail="Срок действия токена истёк")
-    return session
-
 @router.post("/session/{token}/complete")
 def complete_session(token: str):
-    session = sessions.get(token)
-    if not session:
-        raise HTTPException(status_code=404, detail="Сессия не найдена")
-    if is_token_expired(session):
-        raise HTTPException(status_code=403, detail="Срок действия токена истёк")
+    session = get_session_or_raise(token)
     session["completed"] = True
     log_event("complete_session", {"token": token})
     return {"status": "completed"}
+
+@router.get("/result/{token}")
+def get_result(token: str):
+    session = get_session_or_raise(token)
+    if not session["completed"]:
+        raise HTTPException(status_code=400, detail="Тест не завершён")
+    
+    score = calculate_score(session["answers"], session["questions_asked"])
+    result_id = generate_result_id(session["answers"])
+    
+    details = f"{len(session['answers'])} ответов из {len(session['questions_asked'])} вопросов. "
+    if score >= 80:
+        details += "Отличный результат!"
+    elif score >= 60:
+        details += "Хороший результат!"
+    elif score >= 40:
+        details += "Удовлетворительный результат."
+    else:
+        details += "Результат требует улучшения."
+    
+    return GetResultResponse(score=score, details=details)
+
+@router.post("/aeon/question/{token}")
+async def aeon_next_question(token: str, data: dict = Body(...)):
+    session = get_session_or_raise(token)
+    
+    candidate = data.get("candidate", session.get("candidate", "Кандидат"))
+    position = data.get("position", session.get("position", "Специалист"))
+    
+    # Обновляем данные сессии
+    session["candidate"] = candidate
+    session["position"] = position
+    
+    history = session["answers"]
+    questions_asked = session.get("questions_asked", [])
+    
+    # Проверяем лимит вопросов
+    if len(history) >= 10:
+        return {"question": None, "completed": True}
+    
+    # Определяем тип следующего вопроса
+    num_tech = sum(1 for h in history if h.get("type") == "technical")
+    num_soft = sum(1 for h in history if h.get("type") == "soft")
+    
+    if num_tech < 5:
+        qtype = "technical"
+    else:
+        qtype = "soft"
+    
+    # Формируем промпт с учётом уже заданных вопросов
+    asked_questions_text = "\n".join([f"Уже задан: {q}" for q in questions_asked])
+    
+    prompt = f"""Протестируй кандидата {candidate} на позицию {position}. 
+Задавай вопросы по одному. Сейчас нужен {qtype} вопрос. 
+
+Уже заданные вопросы (НЕ ПОВТОРЯЙ ИХ):
+{asked_questions_text}
+
+История ответов:
+{chr(10).join([f'{h.get("type", "unknown")} Q: {h.get("question", "")} A: {h.get("answer", "")}' for h in history])}
+
+Сформулируй НОВЫЙ {qtype} вопрос, который НЕ ПОВТОРЯЕТ уже заданные. 
+Вопрос должен быть конкретным и релевантным для позиции.
+Ответ верни в формате JSON: {{"question": "...", "type": "{qtype}"}}"""
+
+    payload = {
+        "model": "gpt-3.5-turbo",
+        "messages": [
+            {"role": "system", "content": AEON_CONTEXT},
+            {"role": "user", "content": prompt}
+        ],
+        "max_tokens": 300,
+        "temperature": 0.8
+    }
+    
+    headers = {
+        "Authorization": f"Bearer {OPENAI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+        
+        result = pyjson.loads(content)
+        
+        # Сохраняем вопрос в сессии чтобы избежать повторов
+        if "question" in result:
+            session["questions_asked"].append(result["question"])
+            session["current_question_count"] += 1
+        
+        return result
+    except Exception as e:
+        log_event("aeon_question_error", {"error": str(e), "token": token})
+        # Резервный вопрос если API не работает
+        fallback_questions = [
+            "Расскажите о своём самом сложном проекте",
+            "Как вы решаете конфликты в команде?",
+            "Какие технологии вы изучали в последнее время?",
+            "Опишите свой подход к планированию задач"
+        ]
+        question = random.choice(fallback_questions)
+        return {"question": question, "type": qtype}
+
+@router.post("/aeon/glyph/{token}")
+async def generate_glyph(token: str, data: dict = Body(...)):
+    session = get_session_or_raise(token)
+    
+    results = session["answers"]
+    candidate = session.get("candidate", "Кандидат")
+    position = session.get("position", "Специалист")
+    
+    log_event("generate_glyph", {"results": len(results), "token": token})
+    
+    # Формируем более детальный промпт
+    answers_text = "\n".join([f"Вопрос: {r.get('question', 'Не указан')}\nОтвет: {r.get('answer', 'Нет ответа')}\nТип: {r.get('type', 'unknown')}\n---" for r in results])
+    
+    user_prompt = f"""Проанализируй результаты интервью кандидата {candidate} на позицию {position}:
+
+{answers_text}
+
+На основе ответов создай:
+1. Глиф (символическое представление личности кандидата) - короткий яркий символ или метафору
+2. Поведенческий профиль кандидата
+
+Ответ верни СТРОГО в формате JSON:
+{{"glyph": "символ или короткая метафора", "profile": "детальный анализ поведенческого профиля"}}"""
+
+    payload = {
+        "model": "gpt-3.5-turbo",
+        "messages": [
+            {"role": "system", "content": AEON_CONTEXT + "\nТы создаёшь точные и креативные глифы для кандидатов на основе их ответов."},
+            {"role": "user", "content": user_prompt}
+        ],
+        "max_tokens": 600,
+        "temperature": 0.9
+    }
+    
+    headers = {
+        "Authorization": f"Bearer {OPENAI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+        
+        # Пытаемся найти JSON в ответе
+        start_idx = content.find('{')
+        end_idx = content.rfind('}') + 1
+        
+        if start_idx != -1 and end_idx != 0:
+            json_content = content[start_idx:end_idx]
+            result = pyjson.loads(json_content)
+            return result
+        else:
+            # Если JSON не найден, создаём структурированный ответ
+            return {
+                "glyph": "🔍 Аналитик",
+                "profile": f"Основываясь на ответах, кандидат проявляет аналитические способности. Полный ответ: {content}"
+            }
+    except Exception as e:
+        log_event("glyph_generation_error", {"error": str(e), "token": token})
+        return {
+            "glyph": "⚡ Потенциал",
+            "profile": f"Кандидат показал {len(results)} ответов. Требуется дополнительный анализ для полного профиля."
+        }
+
+@router.post("/aeon/summary/{token}")
+async def aeon_summary(token: str):
+    session = get_session_or_raise(token)
+    
+    candidate = session.get("candidate", "Кандидат")
+    position = session.get("position", "Специалист")
+    history = session["answers"]
+    
+    if not history:
+        raise HTTPException(status_code=400, detail="Нет данных для анализа")
+    
+    answers_text = "\n".join([f'Q: {h.get("question", "Не указан")} A: {h.get("answer", "Нет ответа")}' for h in history])
+    
+    prompt = f"""Проанализируй полное интервью с кандидатом {candidate} на позицию {position}:
+
+{answers_text}
+
+Создай:
+1. Глиф (символ личности)
+2. Краткую сводку по кандидату 
+3. Рекомендацию: брать или нет с обоснованием
+
+Ответ верни в формате JSON: {{"glyph": "...", "summary": "...", "recommendation": "..."}}"""
+
+    payload = {
+        "model": "gpt-3.5-turbo",
+        "messages": [
+            {"role": "system", "content": AEON_CONTEXT},
+            {"role": "user", "content": prompt}
+        ],
+        "max_tokens": 700,
+        "temperature": 0.7
+    }
+    
+    headers = {
+        "Authorization": f"Bearer {OPENAI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+        
+        result = pyjson.loads(content)
+        return result
+    except Exception as e:
+        log_event("summary_error", {"error": str(e), "token": token})
+        score = calculate_score(history, session.get("questions_asked", []))
+        return {
+            "glyph": "📊 Результат",
+            "summary": f"Кандидат ответил на {len(history)} вопросов. Оценка: {score}%",
+            "recommendation": "Рекомендуется" if score >= 60 else "Требует дополнительной оценки"
+        }
+
+@router.post("/aeon/task/{token}")
+async def aeon_task(token: str, data: dict = Body(...)):
+    session = get_session_or_raise(token)
+    
+    candidate = session.get("candidate", data.get("candidate", "Кандидат"))
+    position = session.get("position", data.get("position", "Специалист"))
+    
+    prompt = f"""Создай тестовое задание для кандидата {candidate} на позицию {position} на основе проведённого интервью.
+
+История интервью:
+{chr(10).join([f'Q: {h.get("question", "")} A: {h.get("answer", "")}' for h in session["answers"]])}
+
+Создай:
+1. Практическое задание релевантное позиции
+2. Пример качественного выполнения
+
+Ответ в JSON: {{"task": "подробное описание задания", "example": "пример решения или подход к выполнению"}}"""
+
+    payload = {
+        "model": "gpt-3.5-turbo",
+        "messages": [
+            {"role": "system", "content": AEON_CONTEXT},
+            {"role": "user", "content": prompt}
+        ],
+        "max_tokens": 600,
+        "temperature": 0.7
+    }
+    
+    headers = {
+        "Authorization": f"Bearer {OPENAI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+        
+        result = pyjson.loads(content)
+        return result
+    except Exception as e:
+        log_event("task_generation_error", {"error": str(e), "token": token})
+        return {
+            "task": f"Создайте план работы для позиции {position} на первые 30 дней",
+            "example": "Пример: 1. Изучение текущих процессов, 2. Знакомство с командой, 3. Анализ задач и постановка целей"
+        }
 
 @router.get("/stats")
 def get_stats():
     num_sessions = len(sessions)
     num_answers = sum(len(s["answers"]) for s in sessions.values())
-    # Средний балл — если бы мы считали результаты (заглушка)
-    avg_score = 50 if num_sessions > 0 else 0
+    completed_sessions = [s for s in sessions.values() if s["completed"]]
+    
+    if completed_sessions:
+        scores = [calculate_score(s["answers"], s.get("questions_asked", [])) for s in completed_sessions]
+        avg_score = sum(scores) / len(scores) if scores else 0
+    else:
+        avg_score = 0
+    
     return {
         "sessions": num_sessions,
         "answers": num_answers,
-        "avg_score": avg_score
+        "avg_score": round(avg_score, 1),
+        "completed": len(completed_sessions)
     }
 
-@router.post("/aeon/glyph")
-async def generate_glyph(data: dict):
-    results = data.get("results", [])
-    log_event("generate_glyph", {"results": results})
-    user_prompt = "Вот результаты теста кандидата:\n" + "\n".join([f"{r['question']}: {r['answer']}" for r in results]) + "\nСгенерируй глиф и поведенческий профиль. Ответ верни в формате JSON: {\"glyph\": ..., \"profile\": ...}"
-    payload = {
-        "model": "gpt-3.5-turbo",
-        "messages": [
-            {"role": "system", "content": AEON_CONTEXT},
-            {"role": "user", "content": user_prompt}
-        ],
-        "max_tokens": 500,
-        "temperature": 0.7
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    async with httpx.AsyncClient() as client:
-        response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-    try:
-        # Пытаемся распарсить JSON из ответа
-        import json as pyjson
-        result = pyjson.loads(content)
-        return result
-    except Exception:
-        return JSONResponse(content={"raw": content}, status_code=200)
-
-@router.post("/aeon/question")
-async def aeon_next_question(data: dict):
-    candidate = data.get("candidate", "Кандидат")
-    position = data.get("position", "Специалист")
-    history = data.get("history", [])
-    num_tech = sum(1 for h in history if h.get("type") == "technical")
-    num_soft = sum(1 for h in history if h.get("type") == "soft")
-    if len(history) >= 10:
-        return {"question": None}
-    if num_tech < 5:
-        qtype = "technical"
-    else:
-        qtype = "soft"
-    prompt = f"Протестируй кандидата {candidate} на позицию {position}. Задавай вопросы по одному. Сейчас нужен {qtype} вопрос. Вот история:\n" + "\n".join([f'{h["type"]} Q: {h["question"]} A: {h["answer"]}' for h in history]) + "\nСформулируй следующий {qtype} вопрос. Ответ верни в формате JSON: {\"question\": \"...\", \"type\": \"...\"}"
-    payload = {
-        "model": "gpt-3.5-turbo",
-        "messages": [
-            {"role": "system", "content": AEON_CONTEXT},
-            {"role": "user", "content": prompt}
-        ],
-        "max_tokens": 200,
-        "temperature": 0.7
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    async with httpx.AsyncClient() as client:
-        response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-    try:
-        import json as pyjson
-        result = pyjson.loads(content)
-        return result
-    except Exception:
-        return JSONResponse(content={"raw": content}, status_code=200)
-
-@router.post("/aeon/summary")
-async def aeon_summary(data: dict):
-    candidate = data.get("candidate", "Кандидат")
-    position = data.get("position", "Специалист")
-    history = data.get("history", [])
-    prompt = f"Вот вся история диалога с кандидатом {candidate} на позицию {position}:\n" + "\n".join([f'Q: {h["question"]} A: {h["answer"]}' for h in history]) + "\nСгенерируй глиф, сводку по кандидату и дай рекомендацию: брать или нет. Ответ верни в формате JSON: {\"glyph\": \"...\", \"summary\": \"...\", \"recommendation\": \"...\"}"
-    payload = {
-        "model": "gpt-3.5-turbo",
-        "messages": [
-            {"role": "system", "content": AEON_CONTEXT},
-            {"role": "user", "content": prompt}
-        ],
-        "max_tokens": 500,
-        "temperature": 0.7
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    async with httpx.AsyncClient() as client:
-        response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-    try:
-        import json as pyjson
-        result = pyjson.loads(content)
-        return result
-    except Exception:
-        return JSONResponse(content={"raw": content}, status_code=200)
-
-@router.post("/aeon/task")
-async def aeon_task(data: dict):
-    candidate = data.get("candidate", "Кандидат")
-    position = data.get("position", "Специалист")
-    prompt = f"Сгенерируй тестовое задание для кандидата {candidate} на позицию {position} и пример его выполнения. Ответ верни в формате JSON: {{\"task\": \"...\", \"example\": \"...\"}}"
-    payload = {
-        "model": "gpt-3.5-turbo",
-        "messages": [
-            {"role": "system", "content": AEON_CONTEXT},
-            {"role": "user", "content": prompt}
-        ],
-        "max_tokens": 500,
-        "temperature": 0.7
-    }
-    headers = {
-        "Authorization": f"Bearer {OPENAI_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    async with httpx.AsyncClient() as client:
-        response = await client.post("https://api.openai.com/v1/chat/completions", json=payload, headers=headers)
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-    try:
-        import json as pyjson
-        result = pyjson.loads(content)
-        return result
-    except Exception:
-        return JSONResponse(content={"raw": content}, status_code=200)
-
+# Admin endpoints остаются без изменений
 @admin_router.get("/admin", response_class=HTMLResponse)
 def admin_sessions(request: Request, credentials: HTTPBasicCredentials = Depends(check_admin)):
     session_list = [
-        {"token": token, "created_at": s["created_at"], "completed": s["completed"], "answers": len(s["answers"])}
+        {
+            "token": token, 
+            "created_at": s["created_at"], 
+            "completed": s["completed"], 
+            "answers": len(s["answers"]),
+            "candidate": s.get("candidate", "Не указан"),
+            "position": s.get("position", "Не указана")
+        }
         for token, s in sessions.items()
     ]
     return templates.TemplateResponse("admin_sessions.html", {"request": request, "sessions": session_list})
@@ -381,7 +504,6 @@ def admin_session_detail(request: Request, token: str, credentials: HTTPBasicCre
 def admin_delete_session(request: Request, token: str, credentials: HTTPBasicCredentials = Depends(check_admin)):
     sessions.pop(token, None)
     log_event("delete_session", {"token": token})
-    from fastapi.responses import RedirectResponse
     return RedirectResponse(url="/admin", status_code=303)
 
 @admin_router.get("/admin/stats", response_class=HTMLResponse)
@@ -389,7 +511,21 @@ def admin_stats(request: Request, credentials: HTTPBasicCredentials = Depends(ch
     total = len(sessions)
     completed = sum(1 for s in sessions.values() if s["completed"])
     active = total - completed
-    return templates.TemplateResponse("admin_stats.html", {"request": request, "total": total, "completed": completed, "active": active})
+    
+    if completed > 0:
+        completed_sessions = [s for s in sessions.values() if s["completed"]]
+        scores = [calculate_score(s["answers"], s.get("questions_asked", [])) for s in completed_sessions]
+        avg_score = sum(scores) / len(scores) if scores else 0
+    else:
+        avg_score = 0
+    
+    return templates.TemplateResponse("admin_stats.html", {
+        "request": request, 
+        "total": total, 
+        "completed": completed, 
+        "active": active,
+        "avg_score": round(avg_score, 1)
+    })
 
 @admin_router.get("/admin/log", response_class=HTMLResponse)
 def admin_log(request: Request, credentials: HTTPBasicCredentials = Depends(check_admin)):
@@ -400,9 +536,18 @@ def export_sessions(credentials: HTTPBasicCredentials = Depends(check_admin)):
     def generate():
         output = StringIO()
         writer = csv.writer(output)
-        writer.writerow(["token", "created_at", "completed", "answers"])
+        writer.writerow(["token", "created_at", "completed", "answers", "candidate", "position", "score"])
         for token, s in sessions.items():
-            writer.writerow([token, s["created_at"], s["completed"], len(s["answers"])])
+            score = calculate_score(s["answers"], s.get("questions_asked", [])) if s["completed"] else 0
+            writer.writerow([
+                token, 
+                s["created_at"], 
+                s["completed"], 
+                len(s["answers"]),
+                s.get("candidate", ""),
+                s.get("position", ""),
+                score
+            ])
         yield output.getvalue()
     return StreamingResponse(generate(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=sessions.csv"})
 
