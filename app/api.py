@@ -16,13 +16,35 @@ from fastapi.responses import JSONResponse
 import json as pyjson
 import hashlib
 import random
+import pickle
 
 router = APIRouter()
 admin_router = APIRouter()
 templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "../templates"))
 
-# In-memory хранилище сессий с расширенными данными
-sessions = {}
+# Файловое хранилище для Heroku
+SESSIONS_FILE = "/tmp/sessions.pkl"
+
+def load_sessions():
+    """Загружает сессии из файла"""
+    try:
+        if os.path.exists(SESSIONS_FILE):
+            with open(SESSIONS_FILE, 'rb') as f:
+                return pickle.load(f)
+    except Exception as e:
+        print(f"Ошибка загрузки сессий: {e}")
+    return {}
+
+def save_sessions(sessions_data):
+    """Сохраняет сессии в файл"""
+    try:
+        with open(SESSIONS_FILE, 'wb') as f:
+            pickle.dump(sessions_data, f)
+    except Exception as e:
+        print(f"Ошибка сохранения сессий: {e}")
+
+# Загружаем сессии при старте
+sessions = load_sessions()
 
 SESSION_TTL = timedelta(hours=1)
 
@@ -158,6 +180,7 @@ def create_session():
         "position": "",
         "current_question_count": 0
     }
+    save_sessions(sessions)  # Сохраняем после изменения
     log_event("create_session", {"token": token})
     return {"token": token}
 
@@ -173,6 +196,7 @@ def save_answer(token: str, answer: dict = Body(...)):
         raise HTTPException(status_code=403, detail="Тест уже завершён")
     
     session["answers"].append(answer)
+    save_sessions(sessions)  # Сохраняем после изменения
     log_event("save_answer", {"token": token, "answer": answer})
     return {"status": "saved"}
 
@@ -180,6 +204,7 @@ def save_answer(token: str, answer: dict = Body(...)):
 def complete_session(token: str):
     session = get_session_or_raise(token)
     session["completed"] = True
+    save_sessions(sessions)  # Сохраняем после изменения
     log_event("complete_session", {"token": token})
     return {"status": "completed"}
 
@@ -214,6 +239,7 @@ async def aeon_next_question(token: str, data: dict = Body(...)):
     # Обновляем данные сессии
     session["candidate"] = candidate
     session["position"] = position
+    save_sessions(sessions)  # Сохраняем после изменения
     
     history = session["answers"]
     questions_asked = session.get("questions_asked", [])
@@ -274,6 +300,7 @@ async def aeon_next_question(token: str, data: dict = Body(...)):
         if "question" in result:
             session["questions_asked"].append(result["question"])
             session["current_question_count"] += 1
+            save_sessions(sessions)  # Сохраняем после изменения
         
         return result
     except Exception as e:
@@ -503,6 +530,7 @@ def admin_session_detail(request: Request, token: str, credentials: HTTPBasicCre
 @admin_router.post("/admin/session/{token}/delete")
 def admin_delete_session(request: Request, token: str, credentials: HTTPBasicCredentials = Depends(check_admin)):
     sessions.pop(token, None)
+    save_sessions(sessions)  # Сохраняем после изменения
     log_event("delete_session", {"token": token})
     return RedirectResponse(url="/admin", status_code=303)
 
