@@ -13,6 +13,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from app.database import engine
 from app.sqlalchemy_models import Base
+from sqlalchemy import text
 
 async def init_database():
     """Инициализирует базу данных, создавая все таблицы"""
@@ -34,12 +35,12 @@ async def check_database():
     try:
         print("Проверка подключения к базе данных...")
         async with engine.begin() as conn:
-            result = await conn.execute("SELECT 1")
+            result = await conn.execute(text("SELECT 1"))
             print("✅ Подключение к базе данных успешно!")
     except Exception as e:
         print(f"❌ Ошибка подключения к базе данных: {e}")
         print("Убедитесь, что:")
-        print("  1. Переменная окружения DATABASE_URL настроена")
+        print("  1. Переменная окружения ASYNC_DATABASE_URL настроена")
         print("  2. PostgreSQL сервер доступен")
         print("  3. Учетные данные корректны")
         sys.exit(1)
