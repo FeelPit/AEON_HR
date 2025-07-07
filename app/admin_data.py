@@ -104,7 +104,7 @@ def get_positions() -> List[Position]:
     return list(positions.values())
 
 # Функции для работы с приглашениями
-def create_invitation(
+async def create_invitation(
     candidate_email: str, 
     position_id: str, 
     hr_manager_id: str, 
@@ -147,6 +147,47 @@ def create_invitation(
         "candidate_email": candidate_email,
         "position_id": position_id
     })
+    
+    # Отправляем email приглашение
+    if sent_via == "email":
+        try:
+            from app.email_service import send_invitation_email
+            position = get_position(position_id)
+            hr_manager = get_hr_manager(hr_manager_id)
+            
+            # Формируем URL для тестирования
+            base_url = os.getenv("BASE_URL", "https://aeon-hr-interview-c0238c9f48f7.herokuapp.com")
+            test_url = f"{base_url}/test/{invitation.token}"
+            
+            # Форматируем дату истечения
+            expires_date = invitation.expires_at.strftime("%d.%m.%Y")
+            
+            email_sent = await send_invitation_email(
+                candidate_email=candidate_email,
+                candidate_name=candidate.name,
+                position_title=position.title if position else "Специалист",
+                test_url=test_url,
+                expires_date=expires_date,
+                hr_manager_name=hr_manager.name if hr_manager else hr_manager_id,
+                company_name=os.getenv("COMPANY_NAME", "Наша компания")
+            )
+            
+            if email_sent:
+                log_audit(hr_manager_id, "email_sent", "invitation", invitation.id, {
+                    "candidate_email": candidate_email,
+                    "email_sent": True
+                })
+            else:
+                log_audit(hr_manager_id, "email_failed", "invitation", invitation.id, {
+                    "candidate_email": candidate_email,
+                    "email_sent": False
+                })
+                
+        except Exception as e:
+            print(f"Ошибка отправки email: {e}")
+            log_audit(hr_manager_id, "email_error", "invitation", invitation.id, {
+                "error": str(e)
+            })
     
     return invitation
 

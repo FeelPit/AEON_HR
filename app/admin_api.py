@@ -148,7 +148,7 @@ def invitations_list(
     })
 
 @admin_api_router.post("/invitation/create")
-def create_invitation_api(
+async def create_invitation_api(
     candidate_email: str = Form(...),
     candidate_name: Optional[str] = Form(None),
     position_id: str = Form(...),
@@ -159,7 +159,7 @@ def create_invitation_api(
 ):
     """Создает новое приглашение"""
     try:
-        invitation = create_invitation(
+        invitation = await create_invitation(
             candidate_email=candidate_email,
             candidate_name=candidate_name,
             position_id=position_id,

@@ -229,6 +229,24 @@ def get_result(token: str):
     
     return GetResultResponse(score=score, details=details)
 
+@router.get("/test/{invitation_token}", response_class=HTMLResponse)
+def test_page(request: Request, invitation_token: str):
+    """Страница для прохождения тестирования по токену приглашения"""
+    # Проверяем, что приглашение существует и не истекло
+    from app.admin_data import get_invitation_by_token
+    
+    invitation = get_invitation_by_token(invitation_token)
+    if not invitation:
+        return HTMLResponse("<h2>Приглашение не найдено или истекло</h2>", status_code=404)
+    
+    if invitation.status != "Отправлено":
+        return HTMLResponse("<h2>Приглашение уже использовано</h2>", status_code=400)
+    
+    return templates.TemplateResponse("test_page.html", {
+        "request": request,
+        "invitation": invitation
+    })
+
 @router.post("/aeon/question/{token}")
 async def aeon_next_question(token: str, data: dict = Body(...)):
     session = get_session_or_raise(token)

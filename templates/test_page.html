@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ÆON HR - Тестирование</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .test-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 0;
+            text-align: center;
+        }
+        .test-container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .question-card {
+            background: white;
+            border-radius: 10px;
+            padding: 30px;
+            margin: 20px 0;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .start-button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 40px;
+            border: none;
+            border-radius: 25px;
+            font-size: 1.2em;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+        .progress-bar {
+            height: 8px;
+            border-radius: 4px;
+            background: #e9ecef;
+            margin: 20px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-header">
+        <div class="container">
+            <h1><i class="fas fa-brain"></i> ÆON HR</h1>
+            <p class="lead">Интеллектуальная система анализа личности</p>
+        </div>
+    </div>
+
+    <div class="test-container">
+        <div id="welcome-screen">
+            <div class="question-card text-center">
+                <h2>Добро пожаловать в ÆON!</h2>
+                <p class="lead">Мы рады пригласить вас пройти уникальное тестирование для анализа вашего профессионального профиля.</p>
+                
+                <div class="row mt-4">
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h3>🧠</h3>
+                            <h5>Тип сознания</h5>
+                            <p>Определение вашего стиля мышления</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h3>⭐</h3>
+                            <h5>Soft Skills</h5>
+                            <p>Оценка ключевых компетенций</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center">
+                            <h3>🎯</h3>
+                            <h5>Архетип</h5>
+                            <p>Ваш поведенческий профиль</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mt-4">
+                    <button class="start-button" onclick="startTest()">
+                        🚀 Начать тестирование
+                    </button>
+                </div>
+                
+                <div class="mt-3">
+                    <small class="text-muted">
+                        Время прохождения: 15-20 минут<br>
+                        Убедитесь, что у вас стабильное интернет-соединение
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        <div id="test-screen" style="display: none;">
+            <div class="question-card">
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progress" style="width: 0%"></div>
+                </div>
+                
+                <div id="question-container">
+                    <h3 id="question-text">Загрузка вопроса...</h3>
+                    <div id="answer-container" class="mt-4">
+                        <textarea id="answer-input" class="form-control" rows="4" placeholder="Введите ваш ответ..."></textarea>
+                    </div>
+                    <div class="mt-3">
+                        <button class="btn btn-primary" onclick="submitAnswer()">Отправить ответ</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="completion-screen" style="display: none;">
+            <div class="question-card text-center">
+                <h2>🎉 Тестирование завершено!</h2>
+                <p class="lead">Спасибо за прохождение тестирования ÆON.</p>
+                <p>Ваши результаты будут проанализированы и отправлены HR-менеджеру.</p>
+                <div class="mt-4">
+                    <div class="alert alert-success">
+                        <h4>Что дальше?</h4>
+                        <p>HR-менеджер получит уведомление о завершении вашего тестирования и свяжется с вами в ближайшее время.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let currentQuestion = 0;
+        let answers = [];
+        let sessionToken = null;
+
+        // Получаем токен из URL
+        function getTokenFromUrl() {
+            const pathParts = window.location.pathname.split('/');
+            return pathParts[pathParts.length - 1];
+        }
+
+        // Инициализация тестирования
+        async function startTest() {
+            const token = getTokenFromUrl();
+            if (!token) {
+                alert('Ошибка: токен не найден');
+                return;
+            }
+
+            try {
+                const response = await fetch(`/session`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    sessionToken = data.token;
+                    
+                    // Связываем сессию с кандидатом
+                    await fetch('/admin-api/link-session', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                        },
+                        body: `token=${sessionToken}&candidate_id=${token}`
+                    });
+                    
+                    document.getElementById('welcome-screen').style.display = 'none';
+                    document.getElementById('test-screen').style.display = 'block';
+                    
+                    await loadNextQuestion();
+                }
+            } catch (error) {
+                console.error('Ошибка инициализации:', error);
+                alert('Ошибка при запуске тестирования');
+            }
+        }
+
+        // Загрузка следующего вопроса
+        async function loadNextQuestion() {
+            try {
+                const response = await fetch(`/aeon/question/${sessionToken}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        current_question: currentQuestion
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    
+                    if (data.completed) {
+                        await completeTest();
+                        return;
+                    }
+                    
+                    document.getElementById('question-text').textContent = data.question;
+                    document.getElementById('answer-input').value = '';
+                    
+                    // Обновляем прогресс
+                    const progress = ((currentQuestion + 1) / 10) * 100; // Предполагаем 10 вопросов
+                    document.getElementById('progress').style.width = progress + '%';
+                    
+                } else {
+                    throw new Error('Ошибка загрузки вопроса');
+                }
+            } catch (error) {
+                console.error('Ошибка загрузки вопроса:', error);
+                alert('Ошибка при загрузке вопроса');
+            }
+        }
+
+        // Отправка ответа
+        async function submitAnswer() {
+            const answer = document.getElementById('answer-input').value.trim();
+            if (!answer) {
+                alert('Пожалуйста, введите ответ');
+                return;
+            }
+
+            try {
+                // Сохраняем ответ
+                await fetch(`/session/${sessionToken}/answer`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        answer: answer,
+                        question: document.getElementById('question-text').textContent
+                    })
+                });
+                
+                answers.push(answer);
+                currentQuestion++;
+                
+                await loadNextQuestion();
+                
+            } catch (error) {
+                console.error('Ошибка отправки ответа:', error);
+                alert('Ошибка при отправке ответа');
+            }
+        }
+
+        // Завершение тестирования
+        async function completeTest() {
+            try {
+                // Завершаем сессию
+                await fetch(`/session/${sessionToken}/complete`, {
+                    method: 'POST'
+                });
+                
+                // Получаем результаты
+                const response = await fetch(`/aeon/summary/${sessionToken}`, {
+                    method: 'POST'
+                });
+                
+                if (response.ok) {
+                    const results = await response.json();
+                    console.log('Результаты тестирования:', results);
+                }
+                
+                document.getElementById('test-screen').style.display = 'none';
+                document.getElementById('completion-screen').style.display = 'block';
+                
+            } catch (error) {
+                console.error('Ошибка завершения:', error);
+                alert('Ошибка при завершении тестирования');
+            }
+        }
+
+        // Обработка Enter в поле ответа
+        document.getElementById('answer-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                submitAnswer();
+            }
+        });
+    </script>
+</body>
+</html> 
