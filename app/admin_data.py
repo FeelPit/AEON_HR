@@ -10,12 +10,15 @@ from app.models import (
 )
 
 # Файлы для хранения данных
-HR_MANAGERS_FILE = "/tmp/hr_managers.pkl"
-POSITIONS_FILE = "/tmp/positions.pkl"
-INVITATIONS_FILE = "/tmp/invitations.pkl"
-CANDIDATES_FILE = "/tmp/candidates.pkl"
-DEPARTMENTS_FILE = "/tmp/departments.pkl"
-AUDIT_LOG_FILE = "/tmp/audit_log.pkl"
+DATA_DIR = os.getenv("DATA_DIR", "/app/data")
+os.makedirs(DATA_DIR, exist_ok=True)
+
+HR_MANAGERS_FILE = os.path.join(DATA_DIR, "hr_managers.pkl")
+POSITIONS_FILE = os.path.join(DATA_DIR, "positions.pkl")
+INVITATIONS_FILE = os.path.join(DATA_DIR, "invitations.pkl")
+CANDIDATES_FILE = os.path.join(DATA_DIR, "candidates.pkl")
+DEPARTMENTS_FILE = os.path.join(DATA_DIR, "departments.pkl")
+AUDIT_LOG_FILE = os.path.join(DATA_DIR, "audit_log.pkl")
 
 def load_data(file_path: str, default: Any = None):
     """Загружает данные из файла"""
