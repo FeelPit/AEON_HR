@@ -1,4 +1,5 @@
 import os
+import logging
 from typing import Optional
 from fastapi_mail import FastMail, MessageSchema, ConnectionConfig
 from pathlib import Path
@@ -257,19 +258,17 @@ async def send_invitation_email(
             expires_date=expires_date,
             hr_manager_name=hr_manager_name
         )
-        
         message = MessageSchema(
             subject=f"🧠 Приглашение на тестирование ÆON - {position_title}",
             recipients=[candidate_email],
             body=html_content,
             subtype="html"
         )
-        
         await fastmail.send_message(message)
+        logging.info(f"Письмо успешно отправлено на {candidate_email}")
         return True
-        
     except Exception as e:
-        print(f"Ошибка отправки email: {e}")
+        logging.error(f"Ошибка отправки email: {e}")
         return False
 
 async def send_reminder_email(
@@ -287,19 +286,17 @@ async def send_reminder_email(
             test_url=test_url,
             days_left=days_left
         )
-        
         message = MessageSchema(
             subject=f"⏰ Напоминание: тестирование ÆON истекает через {days_left} дней",
             recipients=[candidate_email],
             body=html_content,
             subtype="html"
         )
-        
         await fastmail.send_message(message)
+        logging.info(f"Напоминание успешно отправлено на {candidate_email}")
         return True
-        
     except Exception as e:
-        print(f"Ошибка отправки напоминания: {e}")
+        logging.error(f"Ошибка отправки напоминания: {e}")
         return False
 
 async def send_test_completion_notification(
@@ -332,17 +329,15 @@ async def send_test_completion_notification(
         </body>
         </html>
         """
-        
         message = MessageSchema(
             subject=f"✅ {candidate_name} завершил тестирование ÆON",
             recipients=[hr_email],
             body=html_content,
             subtype="html"
         )
-        
         await fastmail.send_message(message)
+        logging.info(f"Уведомление HR успешно отправлено на {hr_email}")
         return True
-        
     except Exception as e:
-        print(f"Ошибка отправки уведомления HR: {e}")
+        logging.error(f"Ошибка отправки уведомления HR: {e}")
         return False 
