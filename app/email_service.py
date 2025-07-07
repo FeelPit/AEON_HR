@@ -14,8 +14,7 @@ conf = ConnectionConfig(
     MAIL_FROM_NAME=os.getenv("MAIL_FROM_NAME", "AEON HR"),
     MAIL_STARTTLS=True,
     MAIL_SSL_TLS=False,
-    USE_CREDENTIALS=True,
-    TEMPLATE_FOLDER=Path(__file__).parent / '../templates/email'
+    USE_CREDENTIALS=True
 )
 
 fastmail = FastMail(conf)
