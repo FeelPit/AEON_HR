@@ -99,14 +99,15 @@ async def admin_dashboard(
 async def candidate_detail(
     request: Request, 
     candidate_id: str,
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Детальный отчет кандидата"""
-    candidate = await get_candidate(candidate_id)
+    candidate = await get_candidate(db, candidate_id)
     if not candidate:
         raise HTTPException(status_code=404, detail="Кандидат не найден")
-    position = await get_position(candidate.position_id)
-    invitation = await get_invitation(candidate.invitation_id)
+    position = await get_position(db, candidate.position_id)
+    invitation = await get_invitation(db, candidate.invitation_id)
     return templates.TemplateResponse("admin_candidate_detail.html", {
         "request": request,
         "candidate": candidate,
@@ -120,24 +121,26 @@ async def update_candidate_status_api(
     candidate_id: str,
     status: str,  # теперь просто строка
     notes: Optional[str] = Form(None),
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Обновляет статус кандидата"""
-    candidate = await get_candidate(candidate_id)
+    candidate = await get_candidate(db, candidate_id)
     if not candidate:
         raise HTTPException(status_code=404, detail="Кандидат не найден")
-    await update_candidate_status(candidate_id, status, notes or "")
+    await update_candidate(db, candidate_id, status=status, hr_notes=notes or "")
     return {"success": True, "message": "Статус обновлен"}
 
 # Управление приглашениями
 @admin_api_router.get("/invitations", response_class=HTMLResponse)
 async def invitations_list(
     request: Request,
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Список приглашений"""
-    invitations_list = await get_invitations()
-    positions_list = await get_positions()
+    invitations_list = await get_invitations_by_hr_manager(db, credentials.username)
+    positions_list = await get_all_positions(db)
     return templates.TemplateResponse("admin_invitations.html", {
         "request": request,
         "invitations": invitations_list,
@@ -149,20 +152,18 @@ async def create_invitation_api(
     candidate_email: str = Form(...),
     candidate_name: Optional[str] = Form(None),
     position_id: str = Form(...),
-    expires_in_days: int = Form(7),
-    sent_via: str = Form("email"),
     telegram_username: Optional[str] = Form(None),
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Создает новое приглашение"""
     try:
         invitation = await create_invitation(
+            db=db,
             candidate_email=candidate_email,
             candidate_name=candidate_name or "",
             position_id=position_id,
             hr_manager_id=credentials.username,
-            expires_in_days=expires_in_days,
-            sent_via=sent_via,
             telegram_username=telegram_username or ""
         )
         return {"success": True, "invitation_id": invitation.id, "token": invitation.token}
@@ -173,24 +174,26 @@ async def create_invitation_api(
 async def update_invitation_status_api(
     invitation_id: str,
     status: str,  # теперь просто строка
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Обновляет статус приглашения"""
-    invitation = await get_invitation(invitation_id)
+    invitation = await get_invitation(db, invitation_id)
     if not invitation:
         raise HTTPException(status_code=404, detail="Приглашение не найдено")
-    await update_invitation_status(invitation_id, status)
+    await update_invitation(db, invitation_id, status=status)
     return {"success": True, "message": "Статус приглашения обновлен"}
 
 # Статистика и аналитика
 @admin_api_router.get("/stats", response_class=HTMLResponse)
 async def admin_stats_page(
     request: Request,
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     """Страница статистики"""
     stats = {}  # Можно реализовать get_candidates_stats async
-    audit_log = await get_audit_log(limit=50)
+    audit_log = await get_audit_logs_by_hr_manager(db, credentials.username)
     return templates.TemplateResponse("admin_stats.html", {
         "request": request,
         "stats": stats,
@@ -215,9 +218,10 @@ async def export_audit_log(credentials: HTTPBasicCredentials = Depends(check_adm
 @admin_api_router.get("/positions", response_class=HTMLResponse)
 async def positions_list(
     request: Request,
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
-    positions_list = await get_positions()
+    positions_list = await get_all_positions(db)
     return templates.TemplateResponse("admin_positions.html", {
         "request": request,
         "positions": positions_list
@@ -229,10 +233,12 @@ async def create_position_api(
     department: str = Form(...),
     description: Optional[str] = Form(None),
     requirements: Optional[str] = Form(None),
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
     try:
         position = await create_position(
+            db=db,
             title=title,
             department=department,
             description=description or "",
@@ -246,11 +252,13 @@ async def create_position_api(
 @admin_api_router.get("/profile", response_class=HTMLResponse)
 async def hr_profile(
     request: Request,
-    credentials: HTTPBasicCredentials = Depends(check_admin)
+    credentials: HTTPBasicCredentials = Depends(check_admin),
+    db = Depends(get_db)
 ):
-    hr_manager = await get_hr_manager(credentials.username)
+    hr_manager = await get_hr_manager_by_email(db, credentials.username)
     if not hr_manager:
         hr_manager = await create_hr_manager(
+            db=db,
             name=credentials.username,
             email=f"{credentials.username}@example.com",
             department="HR"
