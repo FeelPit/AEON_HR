@@ -10,7 +10,7 @@ import csv
 from io import StringIO
 import json
 
-from app.admin_data import (
+from app.admin_data_db import (
     create_hr_manager, get_hr_manager, get_hr_managers,
     create_position, get_position, get_positions,
     create_invitation, get_invitation, get_invitations_by_hr_manager,
@@ -19,6 +19,7 @@ from app.admin_data import (
     update_invitation_status, get_invitation_by_token,
     link_session_to_candidate, update_candidate_test_results
 )
+from app.database import get_db_connection, json_to_dict
 from app.models import (
     InvitationStatus, CandidateStatus, ConsciousnessType,
     HRManager, Position, Invitation, Candidate
@@ -54,9 +55,34 @@ def admin_dashboard(
 ):
     """Основной дашборд админки"""
     # Получаем всех кандидатов (в реальной системе здесь была бы фильтрация по HR-менеджеру)
-    from app.admin_data import candidates, positions
+    candidates_list = []
     
-    candidates_list = list(candidates.values())
+    # Получаем всех кандидатов из базы данных
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM candidates ORDER BY invited_at DESC")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    for row in rows:
+        candidates_list.append(Candidate(
+            id=row['id'],
+            name=row['name'],
+            email=row['email'],
+            position_id=row['position_id'],
+            invitation_id=row['invitation_id'],
+            status=row['status'],
+            invited_at=datetime.fromisoformat(row['invited_at']),
+            consciousness_type=row['consciousness_type'],
+            archetype=row['archetype'],
+            score=row['score'],
+            glyph=row['glyph'],
+            test_duration=row['test_duration'],
+            test_completed_at=datetime.fromisoformat(row['test_completed_at']) if row['test_completed_at'] else None,
+            soft_skills=json_to_dict(row['soft_skills']) if row['soft_skills'] else None,
+            behavioral_profile=json_to_dict(row['behavioral_profile']) if row['behavioral_profile'] else None,
+            hr_notes=row['hr_notes']
+        ))
     
     # Применяем фильтры
     if status_filter:
@@ -75,7 +101,7 @@ def admin_dashboard(
                           or search_lower in c.email.lower()]
     
     # Получаем позиции для фильтров
-    positions_list = list(positions.values())
+    positions_list = get_positions()
     
     # Статистика
     stats = get_candidates_stats()
@@ -137,8 +163,30 @@ def invitations_list(
     credentials: HTTPBasicCredentials = Depends(check_admin)
 ):
     """Список приглашений"""
-    from app.admin_data import invitations
-    invitations_list = list(invitations.values())
+    invitations_list = []
+    
+    # Получаем все приглашения из базы данных
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM invitations ORDER BY created_at DESC")
+    rows = cursor.fetchall()
+    conn.close()
+    
+    for row in rows:
+        invitations_list.append(Invitation(
+            id=row['id'],
+            candidate_email=row['candidate_email'],
+            candidate_name=row['candidate_name'],
+            position_id=row['position_id'],
+            hr_manager_id=row['hr_manager_id'],
+            token=row['token'],
+            status=row['status'],
+            expires_at=datetime.fromisoformat(row['expires_at']),
+            created_at=datetime.fromisoformat(row['created_at']),
+            sent_via=row['sent_via'],
+            telegram_username=row['telegram_username']
+        ))
+    
     positions_list = get_positions()
     
     return templates.TemplateResponse("admin_invitations.html", {
