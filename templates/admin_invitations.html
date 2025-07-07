@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEON HR - Управление приглашениями</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .invitation-card {
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            transition: transform 0.2s;
+        }
+        .invitation-card:hover {
+            transform: translateY(-2px);
+        }
+        .status-badge {
+            font-size: 0.8em;
+            padding: 0.3em 0.6em;
+        }
+        .create-invitation-section {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 30px;
+            margin-bottom: 30px;
+        }
+        .token-display {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 10px;
+            font-family: monospace;
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/admin-api/dashboard">
+                <i class="fas fa-brain"></i> AEON HR
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/admin-api/dashboard">
+                    <i class="fas fa-users"></i> Кандидаты
+                </a>
+                <a class="nav-link active" href="/admin-api/invitations">
+                    <i class="fas fa-envelope"></i> Приглашения
+                </a>
+                <a class="nav-link" href="/admin-api/positions">
+                    <i class="fas fa-briefcase"></i> Позиции
+                </a>
+                <a class="nav-link" href="/admin-api/stats">
+                    <i class="fas fa-chart-bar"></i> Статистика
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="row">
+            <div class="col-12">
+                <h1 class="mb-4">
+                    <i class="fas fa-envelope"></i> Управление приглашениями
+                </h1>
+            </div>
+        </div>
+
+        <!-- Создание нового приглашения -->
+        <div class="create-invitation-section">
+            <div class="row">
+                <div class="col-12">
+                    <h3><i class="fas fa-plus-circle"></i> Создать новое приглашение</h3>
+                    <p class="mb-4">Отправьте приглашение кандидату на прохождение теста ÆON</p>
+                </div>
+            </div>
+            
+            <form id="createInvitationForm">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Email кандидата *</label>
+                            <input type="email" name="candidate_email" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Имя кандидата</label>
+                            <input type="text" name="candidate_name" class="form-control" placeholder="Необязательно">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Позиция *</label>
+                            <select name="position_id" class="form-select" required>
+                                <option value="">Выберите позицию</option>
+                                {% for position in positions %}
+                                <option value="{{ position.id }}">{{ position.title }} ({{ position.department }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Срок действия (дни)</label>
+                            <input type="number" name="expires_in_days" class="form-control" value="7" min="1" max="30">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Способ отправки</label>
+                            <select name="sent_via" class="form-select">
+                                <option value="email">Email</option>
+                                <option value="telegram">Telegram</option>
+                                <option value="link">Только ссылка</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="mb-3">
+                            <label class="form-label">Telegram username</label>
+                            <input type="text" name="telegram_username" class="form-control" placeholder="@username">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-light btn-lg">
+                            <i class="fas fa-paper-plane"></i> Создать приглашение
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Список приглашений -->
+        <div class="row">
+            <div class="col-12">
+                <h3 class="mb-4">
+                    <i class="fas fa-list"></i> Список приглашений
+                </h3>
+            </div>
+        </div>
+
+        <div class="row">
+            {% for invitation in invitations %}
+            <div class="col-md-6 col-lg-4">
+                <div class="card invitation-card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0">{{ invitation.candidate_email }}</h6>
+                        {% if invitation.status == "Отправлено" %}
+                            <span class="badge bg-primary status-badge">Отправлено</span>
+                        {% elif invitation.status == "Принято" %}
+                            <span class="badge bg-success status-badge">Принято</span>
+                        {% elif invitation.status == "Отклонено" %}
+                            <span class="badge bg-danger status-badge">Отклонено</span>
+                        {% elif invitation.status == "Истекло" %}
+                            <span class="badge bg-secondary status-badge">Истекло</span>
+                        {% endif %}
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <strong>Кандидат:</strong> {{ invitation.candidate_name or invitation.candidate_email.split('@')[0] }}
+                        </div>
+                        <div class="mb-2">
+                            <strong>Позиция:</strong>
+                            {% for position in positions %}
+                                {% if position.id == invitation.position_id %}
+                                    {{ position.title }}
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <div class="mb-2">
+                            <strong>Создано:</strong> {{ invitation.created_at.strftime('%d.%m.%Y %H:%M') }}
+                        </div>
+                        <div class="mb-2">
+                            <strong>Истекает:</strong> {{ invitation.expires_at.strftime('%d.%m.%Y %H:%M') }}
+                        </div>
+                        <div class="mb-3">
+                            <strong>Способ:</strong> {{ invitation.sent_via }}
+                            {% if invitation.telegram_username %}
+                                ({{ invitation.telegram_username }})
+                            {% endif %}
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label"><strong>Токен приглашения:</strong></label>
+                            <div class="token-display">{{ invitation.token }}</div>
+                        </div>
+                        
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-sm btn-outline-primary" onclick="copyToken('{{ invitation.token }}')">
+                                <i class="fas fa-copy"></i> Копировать токен
+                            </button>
+                            <button class="btn btn-sm btn-outline-success" onclick="updateInvitationStatus('{{ invitation.id }}', 'Принято')">
+                                <i class="fas fa-check"></i> Отметить как принятое
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="updateInvitationStatus('{{ invitation.id }}', 'Отклонено')">
+                                <i class="fas fa-times"></i> Отметить как отклоненное
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if not invitations %}
+        <div class="text-center py-5">
+            <i class="fas fa-envelope fa-3x text-muted mb-3"></i>
+            <h4 class="text-muted">Приглашения не найдены</h4>
+            <p class="text-muted">Создайте первое приглашение выше</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Модальное окно для обновления статуса приглашения -->
+    <div class="modal fade" id="invitationStatusModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Обновить статус приглашения</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="invitationStatusForm" method="POST">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Новый статус</label>
+                            <select name="status" class="form-select" required>
+                                <option value="Отправлено">Отправлено</option>
+                                <option value="Принято">Принято</option>
+                                <option value="Отклонено">Отклонено</option>
+                                <option value="Истекло">Истекло</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Создание приглашения
+        document.getElementById('createInvitationForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const response = await fetch('/admin-api/invitation/create', {
+                method: 'POST',
+                body: formData
+            });
+            
+            if (response.ok) {
+                const result = await response.json();
+                alert(`Приглашение создано! ID: ${result.invitation_id}\nТокен: ${result.token}`);
+                location.reload();
+            } else {
+                const error = await response.json();
+                alert(`Ошибка: ${error.detail}`);
+            }
+        });
+
+        // Обновление статуса приглашения
+        function updateInvitationStatus(invitationId, status) {
+            const form = document.getElementById('invitationStatusForm');
+            form.action = `/admin-api/invitation/${invitationId}/status`;
+            form.querySelector('select[name="status"]').value = status;
+            
+            const modal = new bootstrap.Modal(document.getElementById('invitationStatusModal'));
+            modal.show();
+        }
+
+        document.getElementById('invitationStatusForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const response = await fetch(this.action, {
+                method: 'POST',
+                body: formData
+            });
+            
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Ошибка при обновлении статуса');
+            }
+        });
+
+        // Копирование токена
+        function copyToken(token) {
+            navigator.clipboard.writeText(token).then(function() {
+                alert('Токен скопирован в буфер обмена!');
+            }, function(err) {
+                console.error('Ошибка копирования: ', err);
+                alert('Ошибка копирования токена');
+            });
+        }
+
+        // Показ/скрытие поля Telegram username
+        document.querySelector('select[name="sent_via"]').addEventListener('change', function() {
+            const telegramField = document.querySelector('input[name="telegram_username"]').parentElement;
+            if (this.value === 'telegram') {
+                telegramField.style.display = 'block';
+            } else {
+                telegramField.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html> 

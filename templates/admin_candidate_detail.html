@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEON HR - Детальный отчет кандидата</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .glyph-container {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .glyph-symbol {
+            font-size: 4rem;
+            margin-bottom: 15px;
+        }
+        .result-card {
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .skill-bar {
+            height: 8px;
+            border-radius: 4px;
+            background: #e9ecef;
+            margin-bottom: 10px;
+        }
+        .skill-progress {
+            height: 100%;
+            border-radius: 4px;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+        }
+        .consciousness-badge {
+            background: linear-gradient(45deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: bold;
+            font-size: 1.2em;
+            padding: 10px 20px;
+        }
+        .score-display {
+            font-size: 2rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .timeline-item {
+            border-left: 3px solid #667eea;
+            padding-left: 20px;
+            margin-bottom: 15px;
+            position: relative;
+        }
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -8px;
+            top: 0;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: #667eea;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/admin-api/dashboard">
+                <i class="fas fa-brain"></i> AEON HR
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/admin-api/dashboard">
+                    <i class="fas fa-arrow-left"></i> Назад к дашборду
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="row">
+            <div class="col-12">
+                <nav aria-label="breadcrumb">
+                    <ol class="breadcrumb">
+                        <li class="breadcrumb-item"><a href="/admin-api/dashboard">Дашборд</a></li>
+                        <li class="breadcrumb-item active">Кандидат: {{ candidate.name }}</li>
+                    </ol>
+                </nav>
+            </div>
+        </div>
+
+        <!-- Заголовок кандидата -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <h1>{{ candidate.name }}</h1>
+                        <p class="text-muted mb-0">{{ candidate.email }}</p>
+                        <p class="text-muted">
+                            {% if position %}
+                                {{ position.title }} • {{ position.department }}
+                            {% endif %}
+                        </p>
+                    </div>
+                    <div class="text-end">
+                        {% if candidate.status == "Приглашён" %}
+                            <span class="badge bg-warning fs-6">Ожидает</span>
+                        {% elif candidate.status == "Нанят" %}
+                            <span class="badge bg-success fs-6">Нанят</span>
+                        {% elif candidate.status == "Не подходит" %}
+                            <span class="badge bg-danger fs-6">Не подходит</span>
+                        {% elif candidate.status == "Отклонён" %}
+                            <span class="badge bg-secondary fs-6">Отклонён</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <!-- Основные результаты -->
+            <div class="col-md-8">
+                <!-- Глиф-карта -->
+                {% if candidate.glyph %}
+                <div class="glyph-container">
+                    <div class="glyph-symbol">{{ candidate.glyph }}</div>
+                    <h3>Глиф личности</h3>
+                    <p class="mb-0">Символическое представление типа сознания и поведенческих паттернов</p>
+                </div>
+                {% endif %}
+
+                <!-- Результаты теста -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-chart-line"></i> Результаты теста ÆON</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                {% if candidate.consciousness_type %}
+                                <div class="mb-3">
+                                    <label class="form-label">Тип сознания</label>
+                                    <div>
+                                        <span class="consciousness-badge">{{ candidate.consciousness_type }}</span>
+                                    </div>
+                                </div>
+                                {% endif %}
+                                
+                                {% if candidate.archetype %}
+                                <div class="mb-3">
+                                    <label class="form-label">Архетип</label>
+                                    <p class="mb-0">{{ candidate.archetype }}</p>
+                                </div>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-6">
+                                {% if candidate.score %}
+                                <div class="mb-3">
+                                    <label class="form-label">Общий балл</label>
+                                    <div class="score-display">{{ candidate.score }}/100</div>
+                                </div>
+                                {% endif %}
+                                
+                                {% if candidate.test_duration %}
+                                <div class="mb-3">
+                                    <label class="form-label">Время прохождения</label>
+                                    <p class="mb-0">{{ candidate.test_duration }} минут</p>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Soft Skills -->
+                {% if candidate.soft_skills %}
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-star"></i> Оценка Soft Skills</h5>
+                    </div>
+                    <div class="card-body">
+                        {% for skill, score in candidate.soft_skills.items() %}
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between">
+                                <span>{{ skill|title }}</span>
+                                <span class="fw-bold">{{ score }}/10</span>
+                            </div>
+                            <div class="skill-bar">
+                                <div class="skill-progress" style="width: {{ score * 10 }}%"></div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Поведенческий профиль -->
+                {% if candidate.behavioral_profile %}
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-user-cog"></i> Поведенческий профиль</h5>
+                    </div>
+                    <div class="card-body">
+                        {% for trait, value in candidate.behavioral_profile.items() %}
+                        <div class="mb-2">
+                            <strong>{{ trait|replace('_', ' ')|title }}:</strong> {{ value }}
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Боковая панель -->
+            <div class="col-md-4">
+                <!-- Рекомендации -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-lightbulb"></i> Рекомендации</h5>
+                    </div>
+                    <div class="card-body">
+                        {% if candidate.score %}
+                            {% if candidate.score >= 80 %}
+                                <div class="alert alert-success">
+                                    <i class="fas fa-check-circle"></i>
+                                    <strong>Рекомендуется к найму</strong><br>
+                                    Высокий балл и подходящий профиль
+                                </div>
+                            {% elif candidate.score >= 60 %}
+                                <div class="alert alert-warning">
+                                    <i class="fas fa-exclamation-triangle"></i>
+                                    <strong>Требует дополнительной оценки</strong><br>
+                                    Средний балл, нужны дополнительные интервью
+                                </div>
+                            {% else %}
+                                <div class="alert alert-danger">
+                                    <i class="fas fa-times-circle"></i>
+                                    <strong>Не рекомендуется</strong><br>
+                                    Низкий балл, не соответствует требованиям
+                                </div>
+                            {% endif %}
+                        {% else %}
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle"></i>
+                                <strong>Тест не пройден</strong><br>
+                                Ожидается прохождение тестирования
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Тайминг -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-clock"></i> Тайминг</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="timeline-item">
+                            <strong>Приглашен</strong><br>
+                            <small class="text-muted">{{ candidate.invited_at.strftime('%d.%m.%Y %H:%M') }}</small>
+                        </div>
+                        {% if candidate.test_completed_at %}
+                        <div class="timeline-item">
+                            <strong>Тест завершен</strong><br>
+                            <small class="text-muted">{{ candidate.test_completed_at.strftime('%d.%m.%Y %H:%M') }}</small>
+                        </div>
+                        {% endif %}
+                        {% if candidate.test_duration %}
+                        <div class="timeline-item">
+                            <strong>Длительность теста</strong><br>
+                            <small class="text-muted">{{ candidate.test_duration }} минут</small>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Метаданные -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-info"></i> Метаданные</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <strong>ID кандидата:</strong><br>
+                            <small class="text-muted">{{ candidate.id }}</small>
+                        </div>
+                        {% if invitation %}
+                        <div class="mb-2">
+                            <strong>ID приглашения:</strong><br>
+                            <small class="text-muted">{{ invitation.id }}</small>
+                        </div>
+                        <div class="mb-2">
+                            <strong>Токен:</strong><br>
+                            <small class="text-muted">{{ invitation.token }}</small>
+                        </div>
+                        <div class="mb-2">
+                            <strong>Способ отправки:</strong><br>
+                            <small class="text-muted">{{ invitation.sent_via }}</small>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Действия -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-cogs"></i> Действия</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-success" onclick="updateStatus('{{ candidate.id }}', 'Нанят')">
+                                <i class="fas fa-check"></i> Нанять
+                            </button>
+                            <button class="btn btn-danger" onclick="updateStatus('{{ candidate.id }}', 'Не подходит')">
+                                <i class="fas fa-times"></i> Не подходит
+                            </button>
+                            <button class="btn btn-secondary" onclick="updateStatus('{{ candidate.id }}', 'Отклонён')">
+                                <i class="fas fa-ban"></i> Отклонить
+                            </button>
+                            <a href="/admin-api/export/candidates" class="btn btn-outline-primary">
+                                <i class="fas fa-download"></i> Экспорт PDF
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Заметки HR -->
+        {% if candidate.hr_notes %}
+        <div class="row mt-4">
+            <div class="col-12">
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-sticky-note"></i> Заметки HR</h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-0">{{ candidate.hr_notes }}</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Модальное окно для обновления статуса -->
+    <div class="modal fade" id="statusModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Обновить статус кандидата</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="statusForm" method="POST">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Новый статус</label>
+                            <select name="status" class="form-select" required>
+                                <option value="Приглашён">Приглашён</option>
+                                <option value="Нанят">Нанят</option>
+                                <option value="Не подходит">Не подходит</option>
+                                <option value="Отклонён">Отклонён</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Заметки (необязательно)</label>
+                            <textarea name="notes" class="form-control" rows="3" placeholder="Внутренние заметки о кандидате"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function updateStatus(candidateId, status) {
+            const form = document.getElementById('statusForm');
+            form.action = `/admin-api/candidate/${candidateId}/status`;
+            form.querySelector('select[name="status"]').value = status;
+            
+            const modal = new bootstrap.Modal(document.getElementById('statusModal'));
+            modal.show();
+        }
+
+        document.getElementById('statusForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const response = await fetch(this.action, {
+                method: 'POST',
+                body: formData
+            });
+            
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Ошибка при обновлении статуса');
+            }
+        });
+    </script>
+</body>
+</html> 

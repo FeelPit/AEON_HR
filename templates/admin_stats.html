@@ -2,65 +2,301 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Статистика</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEON HR - Статистика и аналитика</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
-        body {
-            font-family: 'Segoe UI', Arial, sans-serif;
-            background: #f7f9fb;
-            margin: 0;
-            padding: 0;
+        .stats-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 20px;
+            text-align: center;
         }
-        .container {
-            max-width: 500px;
-            margin: 40px auto;
-            background: #fff;
-            border-radius: 12px;
-            box-shadow: 0 2px 16px rgba(0,0,0,0.07);
-            padding: 32px 40px 40px 40px;
+        .stats-number {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin-bottom: 10px;
         }
-        h1 {
-            color: #2d3a4b;
-            margin-bottom: 24px;
+        .chart-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
         }
-        nav {
-            margin-bottom: 24px;
+        .audit-log {
+            max-height: 400px;
+            overflow-y: auto;
         }
-        nav a {
-            color: #1976d2;
-            text-decoration: none;
-            margin-right: 18px;
-            font-weight: 500;
-            transition: color 0.2s;
+        .audit-item {
+            border-left: 3px solid #667eea;
+            padding: 10px 15px;
+            margin-bottom: 10px;
+            background: #f8f9fa;
+            border-radius: 0 5px 5px 0;
         }
-        nav a:hover {
-            color: #0d47a1;
+        .audit-time {
+            font-size: 0.8em;
+            color: #6c757d;
         }
-        ul {
-            list-style: none;
-            padding: 0;
-        }
-        li {
-            background: #e3e6ea;
-            margin-bottom: 12px;
-            padding: 14px 18px;
-            border-radius: 6px;
-            color: #2d3a4b;
-            font-size: 1.1em;
+        .audit-action {
+            font-weight: bold;
+            color: #667eea;
         }
     </style>
 </head>
 <body>
-<div class="container">
-    <h1>Статистика по сессиям</h1>
-    <nav>
-        <a href="/admin">Сессии</a>
-        <a href="/admin/stats">Статистика</a>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/admin-api/dashboard">
+                <i class="fas fa-brain"></i> AEON HR
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/admin-api/dashboard">
+                    <i class="fas fa-users"></i> Кандидаты
+                </a>
+                <a class="nav-link" href="/admin-api/invitations">
+                    <i class="fas fa-envelope"></i> Приглашения
+                </a>
+                <a class="nav-link" href="/admin-api/positions">
+                    <i class="fas fa-briefcase"></i> Позиции
+                </a>
+                <a class="nav-link active" href="/admin-api/stats">
+                    <i class="fas fa-chart-bar"></i> Статистика
+                </a>
+            </div>
+        </div>
     </nav>
-    <ul>
-        <li>Всего сессий: <b>{{ total }}</b></li>
-        <li>Завершённых: <b>{{ completed }}</b></li>
-        <li>Активных: <b>{{ active }}</b></li>
-    </ul>
-</div>
+
+    <div class="container mt-4">
+        <div class="row">
+            <div class="col-12">
+                <h1 class="mb-4">
+                    <i class="fas fa-chart-bar"></i> Статистика и аналитика
+                </h1>
+            </div>
+        </div>
+
+        <!-- Основная статистика -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-number">{{ stats.total_candidates }}</div>
+                    <p class="mb-0">Всего кандидатов</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-number">{{ stats.completed_tests }}</div>
+                    <p class="mb-0">Прошли тест</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-number">{{ stats.avg_score }}</div>
+                    <p class="mb-0">Средний балл</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <div class="stats-number">{{ stats.consciousness_distribution.get('C7', 0) }}</div>
+                    <p class="mb-0">Частый тип: C7</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Графики -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5><i class="fas fa-chart-pie"></i> Распределение типов сознания</h5>
+                    <canvas id="consciousnessChart" width="400" height="300"></canvas>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5><i class="fas fa-chart-line"></i> Распределение баллов</h5>
+                    <canvas id="scoreChart" width="400" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5><i class="fas fa-chart-bar"></i> Статистика по позициям</h5>
+                    <canvas id="positionChart" width="400" height="300"></canvas>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="chart-container">
+                    <h5><i class="fas fa-clock"></i> Время прохождения тестов</h5>
+                    <canvas id="durationChart" width="400" height="300"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Экспорт данных -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-download"></i> Экспорт данных</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <a href="/admin-api/export/candidates" class="btn btn-primary btn-lg w-100 mb-2">
+                                    <i class="fas fa-file-csv"></i> Экспорт кандидатов (CSV)
+                                </a>
+                            </div>
+                            <div class="col-md-6">
+                                <a href="/admin-api/export/audit" class="btn btn-secondary btn-lg w-100 mb-2">
+                                    <i class="fas fa-file-csv"></i> Экспорт аудит-лога (CSV)
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Аудит-лог -->
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-history"></i> Аудит-лог (последние 50 действий)</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="audit-log">
+                            {% for entry in audit_log %}
+                            <div class="audit-item">
+                                <div class="audit-time">{{ entry.timestamp.strftime('%d.%m.%Y %H:%M:%S') }}</div>
+                                <div class="audit-action">{{ entry.action }}</div>
+                                <div>
+                                    <strong>HR:</strong> {{ entry.hr_manager_id }} | 
+                                    <strong>Объект:</strong> {{ entry.target_type }} ({{ entry.target_id }})
+                                    {% if entry.details %}
+                                    <br><small class="text-muted">{{ entry.details|tojson }}</small>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Данные для графиков (в реальном приложении загружались бы с сервера)
+        const consciousnessData = {{ stats.consciousness_distribution|tojson }};
+        const consciousnessLabels = Object.keys(consciousnessData);
+        const consciousnessValues = Object.values(consciousnessData);
+
+        // График типов сознания
+        const consciousnessCtx = document.getElementById('consciousnessChart').getContext('2d');
+        new Chart(consciousnessCtx, {
+            type: 'doughnut',
+            data: {
+                labels: consciousnessLabels,
+                datasets: [{
+                    data: consciousnessValues,
+                    backgroundColor: [
+                        '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0',
+                        '#9966FF', '#FF9F40', '#FF6384', '#C9CBCF',
+                        '#4BC0C0', '#FF6384', '#36A2EB', '#FFCE56'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                }
+            }
+        });
+
+        // График распределения баллов (примерные данные)
+        const scoreCtx = document.getElementById('scoreChart').getContext('2d');
+        new Chart(scoreCtx, {
+            type: 'bar',
+            data: {
+                labels: ['0-20', '21-40', '41-60', '61-80', '81-100'],
+                datasets: [{
+                    label: 'Количество кандидатов',
+                    data: [2, 5, 8, 12, 6],
+                    backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                    borderColor: 'rgba(102, 126, 234, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+
+        // График по позициям (примерные данные)
+        const positionCtx = document.getElementById('positionChart').getContext('2d');
+        new Chart(positionCtx, {
+            type: 'bar',
+            data: {
+                labels: ['Frontend', 'Backend', 'HR Manager', 'Product Manager'],
+                datasets: [{
+                    label: 'Кандидаты',
+                    data: [8, 12, 5, 3],
+                    backgroundColor: 'rgba(118, 75, 162, 0.8)',
+                    borderColor: 'rgba(118, 75, 162, 1)',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+
+        // График времени прохождения (примерные данные)
+        const durationCtx = document.getElementById('durationChart').getContext('2d');
+        new Chart(durationCtx, {
+            type: 'line',
+            data: {
+                labels: ['0-10 мин', '11-20 мин', '21-30 мин', '31-40 мин', '40+ мин'],
+                datasets: [{
+                    label: 'Количество кандидатов',
+                    data: [3, 8, 15, 7, 2],
+                    borderColor: 'rgba(102, 126, 234, 1)',
+                    backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                    tension: 0.4
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            }
+        });
+    </script>
 </body>
 </html> 

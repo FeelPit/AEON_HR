@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, status, Body, Request, Depends
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
-from app.models import Test, Question, Answer
+from app.models import Test, Question, Answer, ConsciousnessType
 from app.schemas import SubmitAnswersRequest, SubmitAnswersResponse, GetResultResponse
 from typing import Optional
 import uuid

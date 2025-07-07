@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AEON HR - Дашборд</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .status-badge {
+            font-size: 0.8em;
+            padding: 0.3em 0.6em;
+        }
+        .consciousness-badge {
+            background: linear-gradient(45deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            font-weight: bold;
+        }
+        .score-high { color: #28a745; font-weight: bold; }
+        .score-medium { color: #ffc107; font-weight: bold; }
+        .score-low { color: #dc3545; font-weight: bold; }
+        .filter-section {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .stats-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .table-responsive {
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .action-buttons .btn {
+            margin: 0 2px;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/admin-api/dashboard">
+                <i class="fas fa-brain"></i> AEON HR
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/admin-api/invitations">
+                    <i class="fas fa-envelope"></i> Приглашения
+                </a>
+                <a class="nav-link" href="/admin-api/positions">
+                    <i class="fas fa-briefcase"></i> Позиции
+                </a>
+                <a class="nav-link" href="/admin-api/stats">
+                    <i class="fas fa-chart-bar"></i> Статистика
+                </a>
+                <a class="nav-link" href="/admin-api/profile">
+                    <i class="fas fa-user"></i> Профиль
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="row">
+            <div class="col-12">
+                <h1 class="mb-4">
+                    <i class="fas fa-users"></i> Обзор кандидатов
+                </h1>
+            </div>
+        </div>
+
+        <!-- Статистика -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h3>{{ stats.total_candidates }}</h3>
+                    <p class="mb-0">Всего кандидатов</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h3>{{ stats.completed_tests }}</h3>
+                    <p class="mb-0">Прошли тест</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h3>{{ stats.avg_score }}</h3>
+                    <p class="mb-0">Средний балл</p>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stats-card">
+                    <h3>{{ stats.consciousness_distribution.get('C7', 0) }}</h3>
+                    <p class="mb-0">Частый тип: C7</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Фильтры -->
+        <div class="filter-section">
+            <form method="GET" class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">Статус</label>
+                    <select name="status_filter" class="form-select">
+                        <option value="">Все</option>
+                        <option value="Приглашён" {% if status_filter == "Приглашён" %}selected{% endif %}>Приглашён</option>
+                        <option value="Не подходит" {% if status_filter == "Не подходит" %}selected{% endif %}>Не подходит</option>
+                        <option value="Нанят" {% if status_filter == "Нанят" %}selected{% endif %}>Нанят</option>
+                        <option value="Отклонён" {% if status_filter == "Отклонён" %}selected{% endif %}>Отклонён</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Позиция</label>
+                    <select name="position_filter" class="form-select">
+                        <option value="">Все позиции</option>
+                        {% for position in positions %}
+                        <option value="{{ position.id }}" {% if position_filter == position.id %}selected{% endif %}>
+                            {{ position.title }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Тип сознания</label>
+                    <select name="consciousness_filter" class="form-select">
+                        <option value="">Все</option>
+                        {% for i in range(1, 13) %}
+                        <option value="C{{ i }}" {% if consciousness_filter == "C" + i|string %}selected{% endif %}>C{{ i }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Поиск</label>
+                    <input type="text" name="search" class="form-control" placeholder="Имя, email, должность" value="{{ search or '' }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">&nbsp;</label>
+                    <div>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-search"></i> Фильтр
+                        </button>
+                        <a href="/admin-api/dashboard" class="btn btn-outline-secondary">
+                            <i class="fas fa-times"></i> Сброс
+                        </a>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Таблица кандидатов -->
+        <div class="table-responsive">
+            <table class="table table-hover">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Кандидат</th>
+                        <th>Позиция</th>
+                        <th>Статус</th>
+                        <th>Результат ÆON</th>
+                        <th>Время прохождения</th>
+                        <th>Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for candidate in candidates %}
+                    <tr>
+                        <td>
+                            <div>
+                                <strong>{{ candidate.name }}</strong><br>
+                                <small class="text-muted">{{ candidate.email }}</small>
+                            </div>
+                        </td>
+                        <td>
+                            {% for position in positions %}
+                                {% if position.id == candidate.position_id %}
+                                    {{ position.title }}
+                                {% endif %}
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {% if candidate.status == "Приглашён" %}
+                                <span class="badge bg-warning status-badge">Ожидает</span>
+                            {% elif candidate.status == "Нанят" %}
+                                <span class="badge bg-success status-badge">Прошёл</span>
+                            {% elif candidate.status == "Не подходит" %}
+                                <span class="badge bg-danger status-badge">Не подходит</span>
+                            {% elif candidate.status == "Отклонён" %}
+                                <span class="badge bg-secondary status-badge">Отклонён</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if candidate.consciousness_type %}
+                                <span class="badge consciousness-badge">{{ candidate.consciousness_type }}</span><br>
+                                <small>{{ candidate.archetype or "Не определен" }}</small><br>
+                                {% if candidate.score %}
+                                    <span class="{% if candidate.score >= 80 %}score-high{% elif candidate.score >= 60 %}score-medium{% else %}score-low{% endif %}">
+                                        {{ candidate.score }} баллов
+                                    </span>
+                                {% endif %}
+                            {% else %}
+                                <span class="text-muted">Не пройден</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if candidate.test_completed_at %}
+                                <div>
+                                    <small>{{ candidate.test_completed_at.strftime('%d.%m.%Y %H:%M') }}</small><br>
+                                    {% if candidate.test_duration %}
+                                        <small class="text-muted">{{ candidate.test_duration }} мин</small>
+                                    {% endif %}
+                                </div>
+                            {% else %}
+                                <span class="text-muted">Не завершен</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="action-buttons">
+                                <a href="/admin-api/candidate/{{ candidate.id }}" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-eye"></i>
+                                </a>
+                                <button class="btn btn-sm btn-outline-success" onclick="updateStatus('{{ candidate.id }}', 'Нанят')">
+                                    <i class="fas fa-check"></i>
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" onclick="updateStatus('{{ candidate.id }}', 'Не подходит')">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                                <a href="/admin-api/export/candidates" class="btn btn-sm btn-outline-info">
+                                    <i class="fas fa-download"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if not candidates %}
+        <div class="text-center py-5">
+            <i class="fas fa-users fa-3x text-muted mb-3"></i>
+            <h4 class="text-muted">Кандидаты не найдены</h4>
+            <p class="text-muted">Попробуйте изменить фильтры или создать новое приглашение</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Модальное окно для обновления статуса -->
+    <div class="modal fade" id="statusModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Обновить статус кандидата</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="statusForm" method="POST">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Новый статус</label>
+                            <select name="status" class="form-select" required>
+                                <option value="Приглашён">Приглашён</option>
+                                <option value="Нанят">Нанят</option>
+                                <option value="Не подходит">Не подходит</option>
+                                <option value="Отклонён">Отклонён</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Заметки (необязательно)</label>
+                            <textarea name="notes" class="form-control" rows="3" placeholder="Внутренние заметки о кандидате"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function updateStatus(candidateId, status) {
+            const form = document.getElementById('statusForm');
+            form.action = `/admin-api/candidate/${candidateId}/status`;
+            form.querySelector('select[name="status"]').value = status;
+            
+            const modal = new bootstrap.Modal(document.getElementById('statusModal'));
+            modal.show();
+        }
+
+        document.getElementById('statusForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const response = await fetch(this.action, {
+                method: 'POST',
+                body: formData
+            });
+            
+            if (response.ok) {
+                location.reload();
+            } else {
+                alert('Ошибка при обновлении статуса');
+            }
+        });
+    </script>
+</body>
+</html> 
