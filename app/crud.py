@@ -109,6 +109,55 @@ async def create_invitation(
     db.add(invitation)
     await db.commit()
     await db.refresh(invitation)
+    
+    # Отправляем email приглашение
+    try:
+        import os
+        from app.email_service import send_invitation_email
+        
+        # Получаем данные позиции и HR-менеджера
+        position = await get_position(db, position_id)
+        hr_manager = await get_hr_manager(db, hr_manager_id)
+        
+        # Формируем URL для тестирования
+        base_url = os.getenv("BASE_URL", "https://aeon-hr-interview-c0238c9f48f7.herokuapp.com")
+        test_url = f"{base_url}/test/{token}"
+        
+        # Форматируем дату истечения
+        expires_date = expires_at.strftime("%d.%m.%Y")
+        
+        email_sent = await send_invitation_email(
+            candidate_email=candidate_email,
+            candidate_name=candidate_name or "",
+            position_title=position.title if position else "Специалист",
+            test_url=test_url,
+            expires_date=expires_date,
+            hr_manager_name=hr_manager.name if hr_manager else hr_manager_id,
+            company_name=os.getenv("COMPANY_NAME", "Наша компания")
+        )
+        
+        if email_sent:
+            # Логируем успешную отправку
+            await create_audit_log(
+                db, hr_manager_id, "email_sent", "invitation", invitation.id,
+                {"candidate_email": candidate_email, "email_sent": True}
+            )
+        else:
+            # Логируем неудачную отправку
+            await create_audit_log(
+                db, hr_manager_id, "email_failed", "invitation", invitation.id,
+                {"candidate_email": candidate_email, "email_sent": False}
+            )
+            
+    except Exception as e:
+        import logging
+        logging.error(f"Ошибка отправки email для приглашения {invitation.id}: {e}")
+        # Логируем ошибку
+        await create_audit_log(
+            db, hr_manager_id, "email_error", "invitation", invitation.id,
+            {"error": str(e)}
+        )
+    
     return invitation
 
 async def get_invitation(db: AsyncSession, invitation_id: str) -> Optional[Invitation]:
