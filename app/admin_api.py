@@ -54,7 +54,23 @@ async def admin_dashboard(
     """Основной дашборд админки"""
     candidates_list = await get_candidates_by_hr_manager(db, credentials.username)
     positions_list = await get_all_positions(db)
-    stats = {}  # Можно реализовать get_candidates_stats async
+    
+    # Создаем базовую статистику
+    stats = {
+        "consciousness_distribution": {
+            "C1": 0, "C2": 0, "C3": 0, "C4": 0, "C5": 0, "C6": 0,
+            "C7": 0, "C8": 0, "C9": 0, "C10": 0, "C11": 0, "C12": 0
+        },
+        "total_candidates": len(candidates_list),
+        "completed_tests": len([c for c in candidates_list if c.consciousness_type]),
+        "hired": len([c for c in candidates_list if c.status == "Нанят"]),
+        "rejected": len([c for c in candidates_list if c.status == "Не подходит"])
+    }
+    
+    # Подсчитываем распределение типов сознания
+    for candidate in candidates_list:
+        if candidate.consciousness_type:
+            stats["consciousness_distribution"][candidate.consciousness_type] += 1
 
     # Фильтры (на уровне Python)
     if status_filter:
