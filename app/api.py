@@ -3,6 +3,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
 from app.models import Test, Question, Answer, ConsciousnessType
 from app.schemas import SubmitAnswersRequest, SubmitAnswersResponse, GetResultResponse
+from app.nft_service import NFTCertificateService
 from typing import Optional
 import uuid
 import os
@@ -653,3 +654,101 @@ def export_log(credentials: HTTPBasicCredentials = Depends(check_admin)):
             writer.writerow([entry["time"], entry["action"], str(entry["details"])])
         yield output.getvalue()
     return StreamingResponse(generate(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=log.csv"})
+
+# NFT endpoints
+@router.post("/nft/certificate/{token}")
+async def create_nft_certificate(token: str):
+    """Создает NFT сертификат для завершенного теста"""
+    session = get_session_or_raise(token)
+    
+    if not session["completed"]:
+        raise HTTPException(status_code=400, detail="Тест должен быть завершен для создания NFT")
+    
+    # Получаем данные для сертификата
+    candidate_name = session.get("candidate", "Кандидат")
+    position = session.get("position", "Специалист")
+    score = calculate_score(session["answers"], session.get("questions_asked", []))
+    
+    # Получаем дополнительные данные из сессии
+    consciousness_type = session.get("consciousness_type")
+    archetype = session.get("archetype")
+    glyph = session.get("glyph")
+    test_date = session.get("completed_at") or session.get("created_at")
+    
+    # Создаем NFT сертификат
+    nft_service = NFTCertificateService()
+    result = nft_service.create_nft_certificate(
+        candidate_name=candidate_name,
+        position=position,
+        score=score,
+        consciousness_type=consciousness_type,
+        archetype=archetype,
+        glyph=glyph,
+        test_date=test_date
+    )
+    
+    log_event("nft_certificate_created", {
+        "token": token,
+        "candidate": candidate_name,
+        "score": score,
+        "success": result.get("success", False)
+    })
+    
+    return result
+
+@router.get("/nft/certificate/{token}")
+async def get_nft_certificate(token: str):
+    """Получает информацию о NFT сертификате"""
+    session = get_session_or_raise(token)
+    
+    if not session["completed"]:
+        raise HTTPException(status_code=400, detail="Тест должен быть завершен")
+    
+    # Возвращаем информацию о сертификате
+    return {
+        "candidate": session.get("candidate", "Кандидат"),
+        "position": session.get("position", "Специалист"),
+        "score": calculate_score(session["answers"], session.get("questions_asked", [])),
+        "consciousness_type": session.get("consciousness_type"),
+        "archetype": session.get("archetype"),
+        "glyph": session.get("glyph"),
+        "completed_at": session.get("completed_at"),
+        "test_duration": session.get("test_duration")
+    }
+
+@router.post("/nft/certificate/{token}/download")
+async def download_nft_certificate(token: str):
+    """Скачивает изображение NFT сертификата"""
+    session = get_session_or_raise(token)
+    
+    if not session["completed"]:
+        raise HTTPException(status_code=400, detail="Тест должен быть завершен")
+    
+    # Получаем данные для сертификата
+    candidate_name = session.get("candidate", "Кандидат")
+    position = session.get("position", "Специалист")
+    score = calculate_score(session["answers"], session.get("questions_asked", []))
+    
+    # Получаем дополнительные данные
+    consciousness_type = session.get("consciousness_type")
+    archetype = session.get("archetype")
+    glyph = session.get("glyph")
+    test_date = session.get("completed_at") or session.get("created_at")
+    
+    # Генерируем изображение сертификата
+    nft_service = NFTCertificateService()
+    image_io = nft_service.generate_certificate_image(
+        candidate_name=candidate_name,
+        position=position,
+        score=score,
+        consciousness_type=consciousness_type,
+        archetype=archetype,
+        glyph=glyph,
+        test_date=test_date
+    )
+    
+    return StreamingResponse(
+        image_io,
+        media_type="image/png",
+        headers={"Content-Disposition": f"attachment; filename=certificate_{candidate_name}.png"}
+    )
