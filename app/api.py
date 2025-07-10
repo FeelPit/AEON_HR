@@ -667,9 +667,21 @@ async def create_nft_certificate(token: str, db=Depends(get_db)):
     if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен для создания NFT")
     
-    # Получаем данные для сертификата
-    candidate_name = "Тестовый кандидат"  # По умолчанию для тестовых сессий
-    position = "Тестовая позиция"  # По умолчанию для тестовых сессий
+    # Получаем данные кандидата и позиции
+    candidate_name = "Тестовый кандидат"
+    position = "Тестовая позиция"
+    
+    if session.candidate_id:
+        # Получаем данные реального кандидата
+        from app.db_crud import get_candidate
+        from app.db_crud import get_position
+        candidate = await get_candidate(session.candidate_id)
+        if candidate:
+            candidate_name = candidate.name
+            position_obj = await get_position(candidate.position_id)
+            if position_obj:
+                position = position_obj.title
+    
     score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные из сессии
@@ -707,10 +719,25 @@ async def get_nft_certificate(token: str, db=Depends(get_db)):
     if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен")
     
+    # Получаем данные кандидата и позиции
+    candidate_name = "Тестовый кандидат"
+    position = "Тестовая позиция"
+    
+    if session.candidate_id:
+        # Получаем данные реального кандидата
+        from app.db_crud import get_candidate
+        from app.db_crud import get_position
+        candidate = await get_candidate(session.candidate_id)
+        if candidate:
+            candidate_name = candidate.name
+            position_obj = await get_position(candidate.position_id)
+            if position_obj:
+                position = position_obj.title
+    
     # Возвращаем информацию о сертификате
     return {
-        "candidate": "Тестовый кандидат",
-        "position": "Тестовая позиция",
+        "candidate": candidate_name,
+        "position": position,
         "score": calculate_score(session.answers, session.questions_asked),
         "consciousness_type": session.consciousness_type,
         "archetype": session.archetype,
@@ -727,9 +754,21 @@ async def download_nft_certificate(token: str, db=Depends(get_db)):
     if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен")
     
-    # Получаем данные для сертификата
+    # Получаем данные кандидата и позиции
     candidate_name = "Тестовый кандидат"
     position = "Тестовая позиция"
+    
+    if session.candidate_id:
+        # Получаем данные реального кандидата
+        from app.db_crud import get_candidate
+        from app.db_crud import get_position
+        candidate = await get_candidate(session.candidate_id)
+        if candidate:
+            candidate_name = candidate.name
+            position_obj = await get_position(candidate.position_id)
+            if position_obj:
+                position = position_obj.title
+    
     score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные
@@ -750,8 +789,12 @@ async def download_nft_certificate(token: str, db=Depends(get_db)):
         test_date=test_date
     )
     
+    # Используем безопасное имя файла
+    safe_filename = candidate_name.replace(" ", "_").replace("/", "_").replace("\\", "_")
+    safe_filename = "".join(c for c in safe_filename if c.isalnum() or c in "._-")
+    
     return StreamingResponse(
         image_io,
         media_type="image/png",
-        headers={"Content-Disposition": f"attachment; filename=certificate_test_candidate.png"}
+        headers={"Content-Disposition": f"attachment; filename=certificate_{safe_filename}.png"}
     )
