@@ -1,9 +1,11 @@
 from sqlalchemy.future import select
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy import update
 from app.db_models import HRManager, Position, Invitation, Candidate, AuditLog
 from app.db import AsyncSessionLocal
 from datetime import datetime, timezone, timedelta
 import uuid
+from app.sqlalchemy_models import TestSession
 
 # HRManager
 async def create_hr_manager(name: str, email: str, department: str):
@@ -145,4 +147,58 @@ async def log_audit(hr_manager_id: str, action: str, target_type: str, target_id
 async def get_audit_log(limit: int = 100):
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit))
-        return result.scalars().all() 
+        return result.scalars().all()
+
+async def create_test_session(db, token: str) -> TestSession:
+    session = TestSession(
+        id=token,
+        token=token,
+        answers=[],
+        questions_asked=[],
+        created_at=datetime.utcnow(),
+        completed=False
+    )
+    db.add(session)
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+async def get_test_session(db, token: str) -> TestSession:
+    result = await db.execute(select(TestSession).where(TestSession.token == token))
+    session = result.scalar_one_or_none()
+    if not session:
+        raise NoResultFound(f"Session with token {token} not found")
+    return session
+
+async def save_answer(db, token: str, answer: dict):
+    session = await get_test_session(db, token)
+    answers = session.answers or []
+    answers.append(answer)
+    session.answers = answers
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+async def complete_session(db, token: str):
+    session = await get_test_session(db, token)
+    session.completed = True
+    session.completed_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+async def update_session_field(db, token: str, field: str, value):
+    session = await get_test_session(db, token)
+    setattr(session, field, value)
+    await db.commit()
+    await db.refresh(session)
+    return session
+
+async def add_question_asked(db, token: str, question: str):
+    session = await get_test_session(db, token)
+    questions = session.questions_asked or []
+    questions.append(question)
+    session.questions_asked = questions
+    await db.commit()
+    await db.refresh(session)
+    return session 
