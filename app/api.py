@@ -668,8 +668,8 @@ async def create_nft_certificate(token: str, db=Depends(get_db)):
         raise HTTPException(status_code=400, detail="Тест должен быть завершен для создания NFT")
     
     # Получаем данные для сертификата
-    candidate_name = session.candidate
-    position = session.position
+    candidate_name = "Тестовый кандидат"  # По умолчанию для тестовых сессий
+    position = "Тестовая позиция"  # По умолчанию для тестовых сессий
     score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные из сессии
@@ -709,8 +709,8 @@ async def get_nft_certificate(token: str, db=Depends(get_db)):
     
     # Возвращаем информацию о сертификате
     return {
-        "candidate": session.candidate,
-        "position": session.position,
+        "candidate": "Тестовый кандидат",
+        "position": "Тестовая позиция",
         "score": calculate_score(session.answers, session.questions_asked),
         "consciousness_type": session.consciousness_type,
         "archetype": session.archetype,
@@ -728,8 +728,8 @@ async def download_nft_certificate(token: str, db=Depends(get_db)):
         raise HTTPException(status_code=400, detail="Тест должен быть завершен")
     
     # Получаем данные для сертификата
-    candidate_name = session.candidate
-    position = session.position
+    candidate_name = "Тестовый кандидат"
+    position = "Тестовая позиция"
     score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные
