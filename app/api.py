@@ -809,5 +809,5 @@ async def download_nft_certificate(token: str, db=Depends(get_db)):
     return StreamingResponse(
         image_io,
         media_type="image/png",
-        headers={"Content-Disposition": f"attachment; filename=certificate_{safe_filename}.png"}
+        headers={"Content-Disposition": "attachment; filename=certificate.png"}
     )
