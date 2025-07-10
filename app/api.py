@@ -4,6 +4,8 @@ import secrets
 from app.models import Test, Question, Answer, ConsciousnessType
 from app.schemas import SubmitAnswersRequest, SubmitAnswersResponse, GetResultResponse
 from app.nft_service import NFTCertificateService
+from app.db_crud import create_test_session, get_test_session, save_answer as db_save_answer, complete_session as db_complete_session, update_session_field, add_question_asked
+from app.database import get_db
 from typing import Optional
 import uuid
 import os
@@ -169,56 +171,55 @@ def generate_result_id(answers):
     answer_text = "".join([str(a.get("answer", "")) for a in answers])
     return hashlib.md5(answer_text.encode()).hexdigest()[:8]
 
+# --- Сессии через БД ---
+
 @router.post("/session")
-def create_session():
+async def create_session(db=Depends(get_db)):
     token = str(uuid.uuid4())
-    sessions[token] = {
-        "answers": [],
-        "questions_asked": [],
-        "created_at": datetime.now(timezone.utc),
-        "completed": False,
-        "candidate": "",
-        "position": "",
-        "current_question_count": 0
-    }
-    save_sessions(sessions)  # Сохраняем после изменения
+    await create_test_session(db, token)
     log_event("create_session", {"token": token})
     return {"token": token}
 
 @router.get("/session/{token}")
-def get_session(token: str):
-    session = get_session_or_raise(token)
-    return session
+async def get_session(token: str, db=Depends(get_db)):
+    session = await get_test_session(db, token)
+    return {
+        "token": session.token,
+        "answers": session.answers or [],
+        "questions_asked": session.questions_asked or [],
+        "created_at": session.created_at,
+        "completed": session.completed,
+        "candidate": getattr(session, "candidate", ""),
+        "position": getattr(session, "position", "")
+    }
 
 @router.post("/session/{token}/answer")
-def save_answer(token: str, answer: dict = Body(...)):
-    session = get_session_or_raise(token)
-    if session["completed"]:
+async def save_answer(token: str, answer: dict = Body(...), db=Depends(get_db)):
+    session = await get_test_session(db, token)
+    if session.completed:
         raise HTTPException(status_code=403, detail="Тест уже завершён")
-    
-    session["answers"].append(answer)
-    save_sessions(sessions)  # Сохраняем после изменения
+    await db_save_answer(db, token, answer)
     log_event("save_answer", {"token": token, "answer": answer})
     return {"status": "saved"}
 
 @router.post("/session/{token}/complete")
-def complete_session(token: str):
-    session = get_session_or_raise(token)
-    session["completed"] = True
-    save_sessions(sessions)  # Сохраняем после изменения
+async def complete_session(token: str, db=Depends(get_db)):
+    await db_complete_session(db, token)
     log_event("complete_session", {"token": token})
     return {"status": "completed"}
 
+# --- Остальные эндпоинты (aeon/question, NFT и т.д.) будут аналогично использовать get_test_session и update_session_field ---
+
 @router.get("/result/{token}")
-def get_result(token: str):
-    session = get_session_or_raise(token)
-    if not session["completed"]:
+async def get_result(token: str, db=Depends(get_db)):
+    session = await get_test_session(db, token)
+    if not session.completed:
         raise HTTPException(status_code=400, detail="Тест не завершён")
     
-    score = calculate_score(session["answers"], session["questions_asked"])
-    result_id = generate_result_id(session["answers"])
+    score = calculate_score(session.answers, session.questions_asked)
+    result_id = generate_result_id(session.answers)
     
-    details = f"{len(session['answers'])} ответов из {len(session['questions_asked'])} вопросов. "
+    details = f"{len(session.answers)} ответов из {len(session.questions_asked)} вопросов. "
     if score >= 80:
         details += "Отличный результат!"
     elif score >= 60:
@@ -249,24 +250,25 @@ def test_page(request: Request, invitation_token: str):
     })
 
 @router.post("/aeon/question/{token}")
-async def aeon_next_question(token: str, data: dict = Body(...), recursion_count: int = 0):
-    session = get_session_or_raise(token)
+async def aeon_next_question(token: str, data: dict = Body(...), recursion_count: int = 0, db=Depends(get_db)):
+    session = await get_test_session(db, token)
     
     # Защита от бесконечной рекурсии
     if recursion_count > 3:
         log_event("max_recursion_reached", {"token": token})
         return {"question": "Расскажите о вашем профессиональном опыте", "type": "technical"}
     
-    candidate = data.get("candidate", session.get("candidate", "Кандидат"))
-    position = data.get("position", session.get("position", "Специалист"))
+    candidate = data.get("candidate", session.candidate)
+    position = data.get("position", session.position)
     
     # Обновляем данные сессии
-    session["candidate"] = candidate
-    session["position"] = position
-    save_sessions(sessions)  # Сохраняем после изменения
+    session.candidate = candidate
+    session.position = position
+    await update_session_field(db, session.token, "candidate", candidate)
+    await update_session_field(db, session.token, "position", position)
     
-    history = session["answers"]
-    questions_asked = session.get("questions_asked", [])
+    history = session.answers
+    questions_asked = session.questions_asked
     
     # Проверяем лимит вопросов
     if len(history) >= 10:
@@ -343,9 +345,9 @@ async def aeon_next_question(token: str, data: dict = Body(...), recursion_count
                 # Рекурсивно вызываем функцию для получения нового вопроса
                 return await aeon_next_question(token, data, recursion_count + 1)
             
-            session["questions_asked"].append(new_question)
-            session["current_question_count"] += 1
-            save_sessions(sessions)  # Сохраняем после изменения
+            await add_question_asked(db, session.token, new_question)
+            session.current_question_count = session.current_question_count + 1 if hasattr(session, 'current_question_count') else 1
+            await update_session_field(db, session.token, "current_question_count", session.current_question_count)
         
         return result
     except Exception as e:
@@ -374,19 +376,19 @@ async def aeon_next_question(token: str, data: dict = Body(...), recursion_count
             question = f"Расскажите о вашем опыте в области {position}"
         
         # Сохраняем вопрос в сессии
-        session["questions_asked"].append(question)
-        session["current_question_count"] += 1
-        save_sessions(sessions)
+        await add_question_asked(db, session.token, question)
+        session.current_question_count = session.current_question_count + 1 if hasattr(session, 'current_question_count') else 1
+        await update_session_field(db, session.token, "current_question_count", session.current_question_count)
         
         return {"question": question, "type": qtype}
 
 @router.post("/aeon/glyph/{token}")
-async def generate_glyph(token: str, data: dict = Body(...)):
-    session = get_session_or_raise(token)
+async def generate_glyph(token: str, data: dict = Body(...), db=Depends(get_db)):
+    session = await get_test_session(db, token)
     
-    results = session["answers"]
-    candidate = session.get("candidate", "Кандидат")
-    position = session.get("position", "Специалист")
+    results = session.answers
+    candidate = session.candidate
+    position = session.position
     
     log_event("generate_glyph", {"results": len(results), "token": token})
     
@@ -447,12 +449,12 @@ async def generate_glyph(token: str, data: dict = Body(...)):
         }
 
 @router.post("/aeon/summary/{token}")
-async def aeon_summary(token: str):
-    session = get_session_or_raise(token)
+async def aeon_summary(token: str, db=Depends(get_db)):
+    session = await get_test_session(db, token)
     
-    candidate = session.get("candidate", "Кандидат")
-    position = session.get("position", "Специалист")
-    history = session["answers"]
+    candidate = session.candidate
+    position = session.position
+    history = session.answers
     
     if not history:
         raise HTTPException(status_code=400, detail="Нет данных для анализа")
@@ -495,7 +497,7 @@ async def aeon_summary(token: str):
         return result
     except Exception as e:
         log_event("summary_error", {"error": str(e), "token": token})
-        score = calculate_score(history, session.get("questions_asked", []))
+        score = calculate_score(history, session.questions_asked)
         return {
             "glyph": "📊 Результат",
             "summary": f"Кандидат ответил на {len(history)} вопросов. Оценка: {score}%",
@@ -503,16 +505,16 @@ async def aeon_summary(token: str):
         }
 
 @router.post("/aeon/task/{token}")
-async def aeon_task(token: str, data: dict = Body(...)):
-    session = get_session_or_raise(token)
+async def aeon_task(token: str, data: dict = Body(...), db=Depends(get_db)):
+    session = await get_test_session(db, token)
     
-    candidate = session.get("candidate", data.get("candidate", "Кандидат"))
-    position = session.get("position", data.get("position", "Специалист"))
+    candidate = data.get("candidate", session.candidate)
+    position = data.get("position", session.position)
     
     prompt = f"""Создай тестовое задание для кандидата {candidate} на позицию {position} на основе проведённого интервью.
 
 История интервью:
-{chr(10).join([f'Q: {h.get("question", "")} A: {h.get("answer", "")}' for h in session["answers"]])}
+{chr(10).join([f'Q: {h.get("question", "")} A: {h.get("answer", "")}' for h in session.answers])}
 
 Создай:
 1. Практическое задание релевантное позиции
@@ -551,13 +553,14 @@ async def aeon_task(token: str, data: dict = Body(...)):
         }
 
 @router.get("/stats")
-def get_stats():
-    num_sessions = len(sessions)
-    num_answers = sum(len(s["answers"]) for s in sessions.values())
-    completed_sessions = [s for s in sessions.values() if s["completed"]]
+async def get_stats(db=Depends(get_db)):
+    sessions_data = await get_test_session(db, "all") # Получаем все сессии для статистики
+    num_sessions = len(sessions_data)
+    num_answers = sum(len(s.answers) for s in sessions_data)
+    completed_sessions = [s for s in sessions_data if s.completed]
     
     if completed_sessions:
-        scores = [calculate_score(s["answers"], s.get("questions_asked", [])) for s in completed_sessions]
+        scores = [calculate_score(s.answers, s.questions_asked) for s in completed_sessions]
         avg_score = sum(scores) / len(scores) if scores else 0
     else:
         avg_score = 0
@@ -657,23 +660,23 @@ def export_log(credentials: HTTPBasicCredentials = Depends(check_admin)):
 
 # NFT endpoints
 @router.post("/nft/certificate/{token}")
-async def create_nft_certificate(token: str):
+async def create_nft_certificate(token: str, db=Depends(get_db)):
     """Создает NFT сертификат для завершенного теста"""
-    session = get_session_or_raise(token)
+    session = await get_test_session(db, token)
     
-    if not session["completed"]:
+    if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен для создания NFT")
     
     # Получаем данные для сертификата
-    candidate_name = session.get("candidate", "Кандидат")
-    position = session.get("position", "Специалист")
-    score = calculate_score(session["answers"], session.get("questions_asked", []))
+    candidate_name = session.candidate
+    position = session.position
+    score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные из сессии
-    consciousness_type = session.get("consciousness_type")
-    archetype = session.get("archetype")
-    glyph = session.get("glyph")
-    test_date = session.get("completed_at") or session.get("created_at")
+    consciousness_type = session.consciousness_type
+    archetype = session.archetype
+    glyph = session.glyph
+    test_date = session.completed_at or session.created_at
     
     # Создаем NFT сертификат
     nft_service = NFTCertificateService()
@@ -697,43 +700,43 @@ async def create_nft_certificate(token: str):
     return result
 
 @router.get("/nft/certificate/{token}")
-async def get_nft_certificate(token: str):
+async def get_nft_certificate(token: str, db=Depends(get_db)):
     """Получает информацию о NFT сертификате"""
-    session = get_session_or_raise(token)
+    session = await get_test_session(db, token)
     
-    if not session["completed"]:
+    if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен")
     
     # Возвращаем информацию о сертификате
     return {
-        "candidate": session.get("candidate", "Кандидат"),
-        "position": session.get("position", "Специалист"),
-        "score": calculate_score(session["answers"], session.get("questions_asked", [])),
-        "consciousness_type": session.get("consciousness_type"),
-        "archetype": session.get("archetype"),
-        "glyph": session.get("glyph"),
-        "completed_at": session.get("completed_at"),
-        "test_duration": session.get("test_duration")
+        "candidate": session.candidate,
+        "position": session.position,
+        "score": calculate_score(session.answers, session.questions_asked),
+        "consciousness_type": session.consciousness_type,
+        "archetype": session.archetype,
+        "glyph": session.glyph,
+        "completed_at": session.completed_at,
+        "test_duration": session.test_duration
     }
 
 @router.post("/nft/certificate/{token}/download")
-async def download_nft_certificate(token: str):
+async def download_nft_certificate(token: str, db=Depends(get_db)):
     """Скачивает изображение NFT сертификата"""
-    session = get_session_or_raise(token)
+    session = await get_test_session(db, token)
     
-    if not session["completed"]:
+    if not session.completed:
         raise HTTPException(status_code=400, detail="Тест должен быть завершен")
     
     # Получаем данные для сертификата
-    candidate_name = session.get("candidate", "Кандидат")
-    position = session.get("position", "Специалист")
-    score = calculate_score(session["answers"], session.get("questions_asked", []))
+    candidate_name = session.candidate
+    position = session.position
+    score = calculate_score(session.answers, session.questions_asked)
     
     # Получаем дополнительные данные
-    consciousness_type = session.get("consciousness_type")
-    archetype = session.get("archetype")
-    glyph = session.get("glyph")
-    test_date = session.get("completed_at") or session.get("created_at")
+    consciousness_type = session.consciousness_type
+    archetype = session.archetype
+    glyph = session.glyph
+    test_date = session.completed_at or session.created_at
     
     # Генерируем изображение сертификата
     nft_service = NFTCertificateService()
