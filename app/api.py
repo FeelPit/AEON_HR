@@ -103,7 +103,7 @@ AEON_CONTEXT = '''
 14. Считает креативность ключевым фактором успешных решений
 '''
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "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")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
 log = []
 
