@@ -248,8 +248,13 @@ def test_page(request: Request, invitation_token: str):
     })
 
 @router.post("/aeon/question/{token}")
-async def aeon_next_question(token: str, data: dict = Body(...)):
+async def aeon_next_question(token: str, data: dict = Body(...), recursion_count: int = 0):
     session = get_session_or_raise(token)
+    
+    # Защита от бесконечной рекурсии
+    if recursion_count > 3:
+        log_event("max_recursion_reached", {"token": token})
+        return {"question": "Расскажите о вашем профессиональном опыте", "type": "technical"}
     
     candidate = data.get("candidate", session.get("candidate", "Кандидат"))
     position = data.get("position", session.get("position", "Специалист"))
@@ -278,17 +283,30 @@ async def aeon_next_question(token: str, data: dict = Body(...)):
     # Формируем промпт с учётом уже заданных вопросов
     asked_questions_text = "\n".join([f"Уже задан: {q}" for q in questions_asked])
     
+    # Логируем для отладки
+    log_event("generating_question", {
+        "token": token,
+        "candidate": candidate,
+        "position": position,
+        "questions_asked_count": len(questions_asked),
+        "qtype": qtype,
+        "recursion_count": recursion_count
+    })
+    
     prompt = f"""Протестируй кандидата {candidate} на позицию {position}. 
 Задавай вопросы по одному. Сейчас нужен {qtype} вопрос. 
 
-Уже заданные вопросы (НЕ ПОВТОРЯЙ ИХ):
+ВАЖНО: Уже заданные вопросы (НИКОГДА НЕ ПОВТОРЯЙ ИХ):
 {asked_questions_text}
 
 История ответов:
 {chr(10).join([f'{h.get("type", "unknown")} Q: {h.get("question", "")} A: {h.get("answer", "")}' for h in history])}
 
-Сформулируй НОВЫЙ {qtype} вопрос, который НЕ ПОВТОРЯЕТ уже заданные. 
-Вопрос должен быть конкретным и релевантным для позиции.
+Сформулируй СОВЕРШЕННО НОВЫЙ {qtype} вопрос, который:
+1. НЕ ПОВТОРЯЕТ уже заданные вопросы
+2. Конкретный и релевантный для позиции {position}
+3. Отличается по формулировке и содержанию от предыдущих
+
 Ответ верни в формате JSON: {{"question": "...", "type": "{qtype}"}}"""
 
     payload = {
@@ -316,7 +334,15 @@ async def aeon_next_question(token: str, data: dict = Body(...)):
         
         # Сохраняем вопрос в сессии чтобы избежать повторов
         if "question" in result:
-            session["questions_asked"].append(result["question"])
+            # Дополнительная проверка на повторы
+            new_question = result["question"].strip()
+            if new_question in questions_asked:
+                # Если вопрос уже задан, генерируем новый
+                log_event("duplicate_question_detected", {"question": new_question, "token": token})
+                # Рекурсивно вызываем функцию для получения нового вопроса
+                return await aeon_next_question(token, data, recursion_count + 1)
+            
+            session["questions_asked"].append(new_question)
             session["current_question_count"] += 1
             save_sessions(sessions)  # Сохраняем после изменения
         
@@ -328,9 +354,29 @@ async def aeon_next_question(token: str, data: dict = Body(...)):
             "Расскажите о своём самом сложном проекте",
             "Как вы решаете конфликты в команде?",
             "Какие технологии вы изучали в последнее время?",
-            "Опишите свой подход к планированию задач"
+            "Опишите свой подход к планированию задач",
+            "Как вы работаете с дедлайнами?",
+            "Расскажите о вашем опыте работы в команде",
+            "Какие инструменты вы используете для разработки?",
+            "Как вы решаете сложные технические проблемы?",
+            "Опишите ваш процесс обучения новым технологиям",
+            "Как вы планируете свою работу?"
         ]
-        question = random.choice(fallback_questions)
+        
+        # Фильтруем уже заданные вопросы
+        available_questions = [q for q in fallback_questions if q not in questions_asked]
+        
+        if available_questions:
+            question = random.choice(available_questions)
+        else:
+            # Если все резервные вопросы уже заданы, создаем новый
+            question = f"Расскажите о вашем опыте в области {position}"
+        
+        # Сохраняем вопрос в сессии
+        session["questions_asked"].append(question)
+        session["current_question_count"] += 1
+        save_sessions(sessions)
+        
         return {"question": question, "type": qtype}
 
 @router.post("/aeon/glyph/{token}")
