@@ -198,6 +198,19 @@ async def save_answer(token: str, answer: dict = Body(...), db=Depends(get_db)):
     session = await get_test_session(db, token)
     if session.completed:
         raise HTTPException(status_code=403, detail="Тест уже завершён")
+    
+    # Сохраняем данные кандидата из ответа, если они есть
+    candidate = answer.get("candidate")
+    position = answer.get("position")
+    
+    if candidate and not session.candidate:
+        await update_session_field(db, session.token, "candidate", candidate)
+        session.candidate = candidate
+    
+    if position and not session.position:
+        await update_session_field(db, session.token, "position", position)
+        session.position = position
+    
     await db_save_answer(db, token, answer)
     log_event("save_answer", {"token": token, "answer": answer})
     return {"status": "saved"}

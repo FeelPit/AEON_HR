@@ -115,6 +115,8 @@ class TestSession(Base):
     id = Column(String, primary_key=True)
     token = Column(String, unique=True, nullable=False)
     candidate_id = Column(String, ForeignKey("candidates.id"))
+    candidate = Column(String)  # Имя кандидата
+    position = Column(String)   # Название позиции
     answers = Column(JSON)
     questions_asked = Column(JSON)
     created_at = Column(DateTime, default=func.now())
