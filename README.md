@@ -30,27 +30,20 @@
 ### Локальная разработка
 
 1. **Клонируйте репозиторий**
-```bash
 git clone <repository-url>
 cd AEON_HR
-```
 
 2. **Создайте виртуальное окружение**
-```bash
 python -m venv venv
 source venv/bin/activate  # Linux/Mac
 # или
 venv\Scripts\activate  # Windows
-```
 
 3. **Установите зависимости**
-```bash
 pip install -r requirements.txt
-```
 
 4. **Настройте переменные окружения**
 Создайте файл `.env` в корне проекта:
-```env
 DATABASE_URL=postgresql+asyncpg://user:password@localhost/aeon_hr
 MAIL_USERNAME=your-email@gmail.com
 MAIL_PASSWORD=your-app-password
@@ -60,19 +53,15 @@ MAIL_SERVER=smtp.gmail.com
 MAIL_TLS=True
 MAIL_SSL=False
 SECRET_KEY=your-secret-key-here
-ADMIN_LOGIN=admin
-ADMIN_PASSWORD=admin
-```
+ADMIN_LOGIN=your-admin-login  # Use a secure admin login
+ADMIN_PASSWORD=your-admin-password  # Use a secure admin password
+# Note: Replace 'your-admin-login' and 'your-admin-password' with secure values and do not use 'admin' as default.
 
 5. **Инициализируйте базу данных**
-```bash
 python init_db.py
-```
 
 6. **Запустите приложение**
-```bash
 uvicorn app.main:app --reload
-```
 
 Приложение будет доступно по адресу: http://localhost:8000
 
@@ -82,7 +71,6 @@ uvicorn app.main:app --reload
 
 ## 📁 Структура проекта
 
-```
 AEON_HR/
 ├── app/
 │   ├── __init__.py
@@ -101,7 +89,6 @@ AEON_HR/
 ├── runtime.txt             # Версия Python
 ├── init_db.py              # Скрипт инициализации БД
 └── DEPLOYMENT.md           # Инструкции по деплою
-```
 
 ## 🔐 Аутентификация
 
@@ -132,13 +119,11 @@ AEON_HR/
 
 ## 🧪 Тестирование
 
-```bash
 # Запуск тестов
 pytest
 
 # Запуск с покрытием
 pytest --cov=app
-```
 
 ## 🔄 Миграция с SQLite на PostgreSQL
 
@@ -175,4 +160,4 @@ MIT License
 1. Проверьте логи: `heroku logs --tail`
 2. Убедитесь в корректности переменных окружения
 3. Проверьте подключение к базе данных
-4. Создайте Issue в репозитории 
+4. Создайте Issue в репозитории
